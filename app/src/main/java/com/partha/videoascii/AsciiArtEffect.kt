@@ -93,7 +93,10 @@ class AsciiArtEffect(
         private val colorMode = if (colored) 1f else 0f
 
         private var glyphIndexTexture = 0
+        private var previousStateTexture = 0
         private var glyphIndexFramebuffer = 0
+        private var hasPreviousFrame = false
+        private var lastPresentationTimeUs = Long.MIN_VALUE
         private var gridWidth = 0
         private var gridHeight = 0
         private var indexTargetWidth = 0
@@ -154,6 +157,13 @@ class AsciiArtEffect(
                 )
                 analysisProgram.setFloatUniform("uMode", renderMode.toFloat())
 
+                // Temporal state is updated for each submitted frame in drawFrame().
+                analysisProgram.setFloatUniform(
+                    "uHasPreviousFrame",
+                    if (hasPreviousFrame) 1f else 0f
+                )
+                analysisProgram.setFloatUniform("uTemporalWeight", 0f)
+
                 // Expansion pass: one fragment per output pixel, sampling the
                 // selected glyph index from the small character-grid texture.
                 renderProgram.setFloatUniform("uCellColumns", gridWidth.toFloat())
@@ -193,12 +203,23 @@ class AsciiArtEffect(
                 GLES20.glClearColor(0f, 0f, 0f, 1f)
                 GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
 
+                val temporalWeight = calculateTemporalWeight(presentationTimeUs)
                 analysisProgram.use()
+                analysisProgram.setFloatUniform(
+                    "uHasPreviousFrame",
+                    if (hasPreviousFrame) 1f else 0f
+                )
+                analysisProgram.setFloatUniform("uTemporalWeight", temporalWeight)
                 analysisProgram.setSamplerTexIdUniform("uTexSampler", inputTexId, 0)
                 analysisProgram.setSamplerTexIdUniform(
                     "uFeatureLut",
                     resources.lookupTexture,
                     1
+                )
+                analysisProgram.setSamplerTexIdUniform(
+                    "uPreviousStateTexture",
+                    previousStateTexture,
+                    2
                 )
                 analysisProgram.bindAttributesAndUniforms()
                 GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
@@ -209,6 +230,12 @@ class AsciiArtEffect(
                         "Glyph analysis pass failed: GL error $analysisError"
                     )
                 }
+
+                // Copy the current glyph IDs and packed six-feature signature
+                // into the persistent state texture for the next video frame.
+                copyCurrentStateToHistory()
+                hasPreviousFrame = true
+                lastPresentationTimeUs = presentationTimeUs
             } catch (error: GlUtil.GlException) {
                 throw VideoFrameProcessingException(error, presentationTimeUs)
             } finally {
@@ -265,6 +292,10 @@ class AsciiArtEffect(
                     GLES20.glDeleteTextures(1, intArrayOf(glyphIndexTexture), 0)
                     glyphIndexTexture = 0
                 }
+                if (previousStateTexture != 0) {
+                    GLES20.glDeleteTextures(1, intArrayOf(previousStateTexture), 0)
+                    previousStateTexture = 0
+                }
                 if (glyphIndexFramebuffer != 0) {
                     GLES20.glDeleteFramebuffers(1, intArrayOf(glyphIndexFramebuffer), 0)
                     glyphIndexFramebuffer = 0
@@ -309,6 +340,12 @@ class AsciiArtEffect(
                 GLES20.glDeleteFramebuffers(1, intArrayOf(glyphIndexFramebuffer), 0)
                 glyphIndexFramebuffer = 0
             }
+            if (previousStateTexture != 0) {
+                GLES20.glDeleteTextures(1, intArrayOf(previousStateTexture), 0)
+                previousStateTexture = 0
+            }
+            hasPreviousFrame = false
+            lastPresentationTimeUs = Long.MIN_VALUE
 
             val previousFramebuffer = IntArray(1)
             val previousTexture = IntArray(1)
@@ -319,9 +356,10 @@ class AsciiArtEffect(
             )
             GLES20.glGetIntegerv(GLES20.GL_TEXTURE_BINDING_2D, previousTexture, 0)
 
-            val textureIds = IntArray(1)
-            GLES20.glGenTextures(1, textureIds, 0)
+            val textureIds = IntArray(2)
+            GLES20.glGenTextures(2, textureIds, 0)
             glyphIndexTexture = textureIds[0]
+            previousStateTexture = textureIds[1]
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, glyphIndexTexture)
             GLES20.glTexParameteri(
                 GLES20.GL_TEXTURE_2D,
@@ -371,6 +409,40 @@ class AsciiArtEffect(
             )
             val status = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)
 
+            // Persistent previous-frame state, same small dimensions as the glyph grid.
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, previousStateTexture)
+            GLES20.glTexParameteri(
+                GLES20.GL_TEXTURE_2D,
+                GLES20.GL_TEXTURE_MIN_FILTER,
+                GLES20.GL_NEAREST
+            )
+            GLES20.glTexParameteri(
+                GLES20.GL_TEXTURE_2D,
+                GLES20.GL_TEXTURE_MAG_FILTER,
+                GLES20.GL_NEAREST
+            )
+            GLES20.glTexParameteri(
+                GLES20.GL_TEXTURE_2D,
+                GLES20.GL_TEXTURE_WRAP_S,
+                GLES20.GL_CLAMP_TO_EDGE
+            )
+            GLES20.glTexParameteri(
+                GLES20.GL_TEXTURE_2D,
+                GLES20.GL_TEXTURE_WRAP_T,
+                GLES20.GL_CLAMP_TO_EDGE
+            )
+            GLES20.glTexImage2D(
+                GLES20.GL_TEXTURE_2D,
+                0,
+                GLES20.GL_RGBA,
+                width,
+                height,
+                0,
+                GLES20.GL_RGBA,
+                GLES20.GL_UNSIGNED_BYTE,
+                null
+            )
+
             GLES20.glBindFramebuffer(
                 GLES20.GL_FRAMEBUFFER,
                 previousFramebuffer[0]
@@ -389,6 +461,43 @@ class AsciiArtEffect(
             }
             indexTargetWidth = width
             indexTargetHeight = height
+        }
+
+        private fun calculateTemporalWeight(presentationTimeUs: Long): Float {
+            if (!hasPreviousFrame || lastPresentationTimeUs == Long.MIN_VALUE) return 0f
+            val deltaUs = presentationTimeUs - lastPresentationTimeUs
+            if (deltaUs <= 0L || deltaUs > 150_000L) return 0f
+
+            // A gentle, timestamp-aware blend: roughly 0.23 previous-frame
+            // contribution at 30 fps, lower for larger frame gaps.
+            val deltaMs = deltaUs / 1000f
+            return (0.35f * kotlin.math.exp(-deltaMs / 80f)).coerceIn(0f, 0.30f)
+        }
+
+        private fun copyCurrentStateToHistory() {
+            val activeTexture = IntArray(1)
+            GLES20.glGetIntegerv(GLES20.GL_ACTIVE_TEXTURE, activeTexture, 0)
+
+            // The glyph-grid FBO is still bound after analysis pass 1.
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, previousStateTexture)
+            GLES20.glCopyTexSubImage2D(
+                GLES20.GL_TEXTURE_2D,
+                0,
+                0,
+                0,
+                0,
+                0,
+                gridWidth,
+                gridHeight
+            )
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+            GLES20.glActiveTexture(activeTexture[0])
+
+            val glError = GLES20.glGetError()
+            if (glError != GLES20.GL_NO_ERROR) {
+                throw GlUtil.GlException("Temporal state copy failed: GL error $glError")
+            }
         }
 
         private fun createAtlasResources(): AtlasResources {
