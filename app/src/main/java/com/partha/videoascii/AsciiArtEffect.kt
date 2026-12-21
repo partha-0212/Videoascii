@@ -244,8 +244,19 @@ class AsciiArtEffect(
 
             candidateBitmap.recycle()
 
-            val sortedFeatures = glyphs.map { it.features }
-            val lookupBytes = ShapeCodebook.buildLookup(sortedFeatures)
+            // Normalize every shape dimension independently. A glyph's stem
+            // or ascender can occupy only a small fraction of its sampling patch;
+            // per-dimension normalization prevents those informative features
+            // from being drowned out by the most ink-heavy region.
+            val maxByDimension = FloatArray(ShapeCodebook.DIMENSIONS) { dimension ->
+                glyphs.maxOf { it.features[dimension] }.coerceAtLeast(0.015f)
+            }
+            val normalizedFeatures = glyphs.map { glyph ->
+                FloatArray(ShapeCodebook.DIMENSIONS) { dimension ->
+                    (glyph.features[dimension] / maxByDimension[dimension]).coerceIn(0f, 1f)
+                }
+            }
+            val lookupBytes = ShapeCodebook.buildLookup(normalizedFeatures)
             val atlasRows = (glyphs.size + ATLAS_COLUMNS - 1) / ATLAS_COLUMNS
             val atlasBitmap = Bitmap.createBitmap(
                 ATLAS_COLUMNS * GLYPH_WIDTH,
