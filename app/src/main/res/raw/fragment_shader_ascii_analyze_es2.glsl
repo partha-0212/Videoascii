@@ -46,12 +46,14 @@ void main() {
     vec2 cellOrigin = cellPosition / grid;
 
     // Six independent samples capture left/right, top/bottom and diagonal structure.
-    vec2 p0 = cellOrigin + cellSize * vec2(0.20, 0.30);
-    vec2 p1 = cellOrigin + cellSize * vec2(0.50, 0.30);
-    vec2 p2 = cellOrigin + cellSize * vec2(0.80, 0.30);
-    vec2 p3 = cellOrigin + cellSize * vec2(0.20, 0.70);
-    vec2 p4 = cellOrigin + cellSize * vec2(0.50, 0.70);
-    vec2 p5 = cellOrigin + cellSize * vec2(0.80, 0.70);
+    // Staggered sampling points follow the glyph's real visual footprint and
+    // capture diagonal/centre strokes with fewer samples than a dense grid.
+    vec2 p0 = cellOrigin + cellSize * vec2(0.22, 0.32);
+    vec2 p1 = cellOrigin + cellSize * vec2(0.50, 0.22);
+    vec2 p2 = cellOrigin + cellSize * vec2(0.78, 0.32);
+    vec2 p3 = cellOrigin + cellSize * vec2(0.22, 0.68);
+    vec2 p4 = cellOrigin + cellSize * vec2(0.50, 0.78);
+    vec2 p5 = cellOrigin + cellSize * vec2(0.78, 0.68);
 
     float f0 = normalizedLuminance(p0);
     float f1 = normalizedLuminance(p1);
