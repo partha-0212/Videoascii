@@ -413,7 +413,14 @@ class MainActivity : Activity() {
                     outputHeight,
                     Presentation.LAYOUT_SCALE_TO_FIT
                 ),
-                AsciiArtEffect(\n                    columns,\n                    colorSwitch.isChecked,\n                    toneRange.first,\n                    toneRange.second,\n                    inputWidth.toFloat() / inputHeight.toFloat(),\n                    renderModeSpinner.selectedItemPosition\n                )
+                AsciiArtEffect(
+                    columns,
+                    colorSwitch.isChecked,
+                    toneRange.first,
+                    toneRange.second,
+                    inputWidth.toFloat() / inputHeight.toFloat(),
+                    renderModeSpinner.selectedItemPosition
+                )
             )
             val editedItem = EditedMediaItem.Builder(MediaItem.fromUri(source))
                 .setEffects(Effects(emptyList(), videoEffects))
