@@ -183,12 +183,11 @@ class MainActivity : Activity() {
                 position: Int,
                 id: Long
             ) {
-                // Temporal history is only used by the two six-feature modes.
-                temporalSwitch.isEnabled = position < 2
-                if (position >= 2) {
-                    temporalSwitch.alpha = 0.55f
-                } else {
-                    temporalSwitch.alpha = 1f
+                // The spinner is created before the later settings controls.
+                // Guard its initial callback, then update again after switch creation.
+                if (::temporalSwitch.isInitialized) {
+                    temporalSwitch.isEnabled = position < 2
+                    temporalSwitch.alpha = if (position >= 2) 0.55f else 1f
                 }
             }
 
@@ -269,6 +268,8 @@ class MainActivity : Activity() {
             thumbTintList = android.content.res.ColorStateList.valueOf(ACCENT)
         }
         val temporalParams = matchWrap().apply { topMargin = dp(8) }
+        temporalSwitch.isEnabled = renderModeSpinner.selectedItemPosition < 2
+        temporalSwitch.alpha = if (temporalSwitch.isEnabled) 1f else 0.55f
         renderCard.addView(temporalSwitch, temporalParams)
         addText(
             renderCard,
