@@ -641,33 +641,20 @@ class AsciiArtEffect(
                 color = Color.WHITE
                 style = Paint.Style.FILL
             }
-
-            // Unicode Braille bit order: left column dots 1,2,3,7 then
-            // right column dots 4,5,6,8.
-            val dotPositions = arrayOf(
-                17f to 15f,
-                17f to 36f,
-                17f to 57f,
-                39f to 15f,
-                39f to 36f,
-                39f to 57f,
-                17f to 78f,
-                39f to 78f
-            )
             val radius = 5.2f
 
-            for (pattern in 0 until 256) {
+            for (pattern in 0 until BrailleDotLayout.PATTERN_COUNT) {
                 val tileX = pattern % brailleColumns
                 val tileY = pattern / brailleColumns
                 val left = tileX * GLYPH_WIDTH
                 val top = tileY * GLYPH_HEIGHT
 
                 for (bit in 0 until 8) {
-                    if ((pattern and (1 shl bit)) != 0) {
-                        val point = dotPositions[bit]
+                    if (BrailleDotLayout.isDotSet(pattern, bit)) {
+                        val point = BrailleDotLayout.position(bit)
                         canvas.drawCircle(
-                            left + point.first,
-                            top + point.second,
+                            left + point.x,
+                            top + point.y,
                             radius,
                             dotPaint
                         )
@@ -686,7 +673,7 @@ class AsciiArtEffect(
             return AtlasResources(
                 glyphTexture = glyphTexture,
                 lookupTexture = lookupTexture,
-                glyphCount = 256,
+                glyphCount = BrailleDotLayout.PATTERN_COUNT,
                 atlasColumns = brailleColumns,
                 atlasRows = brailleRows
             )
