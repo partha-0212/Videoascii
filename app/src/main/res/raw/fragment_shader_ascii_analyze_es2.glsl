@@ -89,12 +89,21 @@ void main() {
         float c3 = normalizedLuminance(p3 + cellSize * vec2(-0.48, 0.22));
         float c4 = normalizedLuminance(p4 + cellSize * vec2(0.00, 0.52));
         float c5 = normalizedLuminance(p5 + cellSize * vec2(0.48, 0.22));
-        f0 = clamp(f0 + (f0 - c0) * 0.72, 0.0, 1.0);
-        f1 = clamp(f1 + (f1 - c1) * 0.72, 0.0, 1.0);
-        f2 = clamp(f2 + (f2 - c2) * 0.72, 0.0, 1.0);
-        f3 = clamp(f3 + (f3 - c3) * 0.72, 0.0, 1.0);
-        f4 = clamp(f4 + (f4 - c4) * 0.72, 0.0, 1.0);
-        f5 = clamp(f5 + (f5 - c5) * 0.72, 0.0, 1.0);
+        // Directional contrast normalization: compare the sample inside the
+        // cell against its paired external context. The shared maximum keeps
+        // the brighter side anchored while the power curve strengthens shape.
+        float m0 = max(max(f0, c0), 0.001);
+        float m1 = max(max(f1, c1), 0.001);
+        float m2 = max(max(f2, c2), 0.001);
+        float m3 = max(max(f3, c3), 0.001);
+        float m4 = max(max(f4, c4), 0.001);
+        float m5 = max(max(f5, c5), 0.001);
+        f0 = m0 * pow(f0 / m0, 1.42);
+        f1 = m1 * pow(f1 / m1, 1.42);
+        f2 = m2 * pow(f2 / m2, 1.42);
+        f3 = m3 * pow(f3 / m3, 1.42);
+        f4 = m4 * pow(f4 / m4, 1.42);
+        f5 = m5 * pow(f5 / m5, 1.42);
     }
 
     float meanLuma = (f0 + f1 + f2 + f3 + f4 + f5) * (1.0 / 6.0);
@@ -104,13 +113,18 @@ void main() {
         return;
     }
 
-    float edgeGain = uMode < 0.5 ? 1.16 : 1.48;
-    f0 = clamp(meanLuma + (f0 - meanLuma) * edgeGain, 0.0, 1.0);
-    f1 = clamp(meanLuma + (f1 - meanLuma) * edgeGain, 0.0, 1.0);
-    f2 = clamp(meanLuma + (f2 - meanLuma) * edgeGain, 0.0, 1.0);
-    f3 = clamp(meanLuma + (f3 - meanLuma) * edgeGain, 0.0, 1.0);
-    f4 = clamp(meanLuma + (f4 - meanLuma) * edgeGain, 0.0, 1.0);
-    f5 = clamp(meanLuma + (f5 - meanLuma) * edgeGain, 0.0, 1.0);
+    // Global vector contrast: preserve the cell's strongest feature, then
+    // spread weaker features away from the mean without normalizing each
+    // dimension independently (that would amplify noise in flat areas).
+    float vectorMax = max(max(max(f0, f1), max(f2, f3)), max(f4, f5));
+    float vectorExponent = uMode < 0.5 ? 1.10 : 1.24;
+    float safeMax = max(vectorMax, 0.025);
+    f0 = safeMax * pow(clamp(f0 / safeMax, 0.0, 1.0), vectorExponent);
+    f1 = safeMax * pow(clamp(f1 / safeMax, 0.0, 1.0), vectorExponent);
+    f2 = safeMax * pow(clamp(f2 / safeMax, 0.0, 1.0), vectorExponent);
+    f3 = safeMax * pow(clamp(f3 / safeMax, 0.0, 1.0), vectorExponent);
+    f4 = safeMax * pow(clamp(f4 / safeMax, 0.0, 1.0), vectorExponent);
+    f5 = safeMax * pow(clamp(f5 / safeMax, 0.0, 1.0), vectorExponent);
 
     // Cell-position-anchored dither remains stable across adjacent video frames.
     float stableNoise = fract(
