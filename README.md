@@ -20,7 +20,7 @@ This is a native Kotlin Android app. The renderer is a two-pass OpenGL ES pipeli
 
 1. Android Media3 Transformer decodes the input video and applies the requested output presentation size.
 2. The first GPU pass runs at character-grid resolution. It samples six spatial regions inside each cell and compares them with a runtime-generated glyph codebook.
-3. The codebook contains 5^6 (15,625) quantized six-dimensional signatures. Each lookup returns the glyph whose measured shape most closely matches the sampled image structure.
+3. The codebook contains 5^6 (15,625) quantized six-dimensional signatures. Glyphs and video cells use matching nine-point circular sampling footprints. Each lookup returns the glyph whose measured shape most closely matches the sampled image structure.
 4. In Contour emphasis mode, six additional samples outside the cell strengthen boundaries that cross character-cell edges.
 5. The first pass writes one compact glyph index per cell into a small RGBA texture.
 6. The second GPU pass expands those glyph indices into anti-aliased glyphs at the final video resolution.
@@ -58,7 +58,7 @@ Every push to main triggers **Android APK** in GitHub Actions. The workflow uplo
 
 4K UHD is the highest built-in preset. Actual export size is constrained by the device's GPU texture limit, available memory and hardware encoder capabilities. Selecting Maximum supported checks the device's hardware AVC encoder using the source aspect ratio. Media3/device codec fallback may still lower dimensions or other settings when the requested output is not supported.
 
-Higher character-column counts only help when the source contains enough pixels to support them. The app recommends about 22% of the display width and caps the grid at roughly half the source width (up to 900 columns). For a 544-pixel-wide portrait source, that is about 120 columns. A 4K export makes the selected glyphs larger and smoother, but cannot invent detail absent from the input.
+Higher character-column counts only help when the source contains enough pixels to support them. The app recommends about 18% of the display width and caps the grid at roughly half the source width (up to 900 columns). For a 544-pixel-wide portrait source, that is about 98 columns. A 4K export makes the selected glyphs larger and smoother, but cannot invent detail absent from the input.
 
 Shape-aware matching does more work per character cell than a simple brightness ramp. The two-pass design keeps the expensive matching operation at grid resolution, while the full-resolution pass only paints the selected glyphs. Contour emphasis costs additional texture reads. Long 4K exports can still heat a phone or tablet; keep the device cool and allow enough free storage.
 
