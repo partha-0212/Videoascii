@@ -86,6 +86,43 @@ void main() {
     float f5 = sampleRegion(p5, cellSize);
 
     float meanLuma = (f0 + f1 + f2 + f3 + f4 + f5) * (1.0 / 6.0);
+
+    if (uMode > 2.5) {
+        // Braille is a separate microdot renderer: 8 independently sampled
+        // positions are mapped to the Unicode Braille Pattern bit order.
+        // A cell-anchored stochastic threshold distributes midtones across dots
+        // but stays fixed between frames, avoiding temporal sparkle.
+        float b0 = normalizedLuminance(cellOrigin + cellSize * vec2(0.25, 0.125));
+        float b1 = normalizedLuminance(cellOrigin + cellSize * vec2(0.25, 0.375));
+        float b2 = normalizedLuminance(cellOrigin + cellSize * vec2(0.25, 0.625));
+        float b3 = normalizedLuminance(cellOrigin + cellSize * vec2(0.75, 0.125));
+        float b4 = normalizedLuminance(cellOrigin + cellSize * vec2(0.75, 0.375));
+        float b5 = normalizedLuminance(cellOrigin + cellSize * vec2(0.75, 0.625));
+        float b6 = normalizedLuminance(cellOrigin + cellSize * vec2(0.25, 0.875));
+        float b7 = normalizedLuminance(cellOrigin + cellSize * vec2(0.75, 0.875));
+
+        float n0 = fract((cellPosition.x * 0.75487766 + cellPosition.y * 0.56984029 + 0.0) * 17.0);
+        float n1 = fract((cellPosition.x * 0.75487766 + cellPosition.y * 0.56984029 + 1.0) * 17.0);
+        float n2 = fract((cellPosition.x * 0.75487766 + cellPosition.y * 0.56984029 + 2.0) * 17.0);
+        float n3 = fract((cellPosition.x * 0.75487766 + cellPosition.y * 0.56984029 + 3.0) * 17.0);
+        float n4 = fract((cellPosition.x * 0.75487766 + cellPosition.y * 0.56984029 + 4.0) * 17.0);
+        float n5 = fract((cellPosition.x * 0.75487766 + cellPosition.y * 0.56984029 + 5.0) * 17.0);
+        float n6 = fract((cellPosition.x * 0.75487766 + cellPosition.y * 0.56984029 + 6.0) * 17.0);
+        float n7 = fract((cellPosition.x * 0.75487766 + cellPosition.y * 0.56984029 + 7.0) * 17.0);
+
+        float brailleCode = 0.0;
+        brailleCode += step(n0, b0) * 1.0;
+        brailleCode += step(n1, b1) * 2.0;
+        brailleCode += step(n2, b2) * 4.0;
+        brailleCode += step(n3, b3) * 8.0;
+        brailleCode += step(n4, b4) * 16.0;
+        brailleCode += step(n5, b5) * 32.0;
+        brailleCode += step(n6, b6) * 64.0;
+        brailleCode += step(n7, b7) * 128.0;
+        gl_FragColor = vec4(brailleCode / 255.0, 0.0, 0.0, 1.0);
+        return;
+    }
+
     float q0;
     float q1;
     float q2;
@@ -93,7 +130,7 @@ void main() {
     float q4;
     float q5;
 
-    if (uMode > 1.5) {
+    if (uMode > 1.5 && uMode < 2.5) {
         // Classic mode keeps one density decision but still stores its feature
         // signature, allowing the next frame to use the same temporal state.
         float classicGlyph = floor(meanLuma * (uCharCount - 1.0) + 0.5);
