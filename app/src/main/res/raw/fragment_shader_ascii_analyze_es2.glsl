@@ -6,6 +6,12 @@ uniform sampler2D uFeatureLut;
 uniform float uCellColumns;
 uniform float uCellRows;
 uniform float uCharCount;
+uniform float uFeatureScale0;
+uniform float uFeatureScale1;
+uniform float uFeatureScale2;
+uniform float uFeatureScale3;
+uniform float uFeatureScale4;
+uniform float uFeatureScale5;
 uniform float uBlackPoint;
 uniform float uWhitePoint;
 uniform float uMode;
@@ -132,12 +138,16 @@ void main() {
     );
     float dither = (stableNoise - 0.5) * 0.045;
 
-    float q0 = quantizeFeature(f0, dither);
-    float q1 = quantizeFeature(f1, dither);
-    float q2 = quantizeFeature(f2, dither);
-    float q3 = quantizeFeature(f3, dither);
-    float q4 = quantizeFeature(f4, dither);
-    float q5 = quantizeFeature(f5, dither);
+    // Glyph vectors were normalized independently on each axis during
+    // codebook construction. Apply exactly the same scales to the image vector
+    // before quantization; otherwise a nearest-neighbour lookup compares
+    // incompatible coordinate systems and collapses toward a few dense glyphs.
+    float q0 = quantizeFeature(f0 / max(uFeatureScale0, 0.015), dither);
+    float q1 = quantizeFeature(f1 / max(uFeatureScale1, 0.015), dither);
+    float q2 = quantizeFeature(f2 / max(uFeatureScale2, 0.015), dither);
+    float q3 = quantizeFeature(f3 / max(uFeatureScale3, 0.015), dither);
+    float q4 = quantizeFeature(f4 / max(uFeatureScale4, 0.015), dither);
+    float q5 = quantizeFeature(f5 / max(uFeatureScale5, 0.015), dither);
     float lutIndex = (((((q0 * 5.0 + q1) * 5.0 + q2) * 5.0 + q3) * 5.0 + q4) * 5.0 + q5);
     float lutY = floor(lutIndex / 125.0);
     float lutX = lutIndex - lutY * 125.0;
