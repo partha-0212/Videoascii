@@ -9,6 +9,8 @@ import kotlin.math.exp
  * leaves enough current-frame contribution to follow motion.
  */
 internal object TemporalStabilityPolicy {
+    const val SCENE_CUT_THRESHOLD = 0.34f
+
     fun previousFrameWeight(
         hasPreviousFrame: Boolean,
         previousPresentationTimeUs: Long,
@@ -24,6 +26,6 @@ internal object TemporalStabilityPolicy {
 
     fun shouldResetForSceneChange(normalizedFeatureDifference: Float): Boolean {
         return !normalizedFeatureDifference.isFinite() ||
-            normalizedFeatureDifference > 0.42f
+            normalizedFeatureDifference > SCENE_CUT_THRESHOLD
     }
 }
