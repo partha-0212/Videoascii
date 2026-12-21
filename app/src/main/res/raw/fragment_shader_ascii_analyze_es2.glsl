@@ -14,6 +14,7 @@ uniform float uMode;
 uniform float uRotateGridForDisplay;
 uniform float uHasPreviousFrame;
 uniform float uTemporalWeight;
+uniform float uSceneCutThreshold;
 
 varying vec2 vTexSamplingCoord;
 
@@ -183,7 +184,7 @@ void main() {
             abs(f2 - p2 * 0.25) + abs(f3 - p3 * 0.25) +
             abs(f4 - p4 * 0.25) + abs(f5 - p5 * 0.25)
         ) * (1.0 / 6.0);
-        float weight = change > 0.34 ? 0.0 : uTemporalWeight;
+        float weight = change > uSceneCutThreshold ? 0.0 : uTemporalWeight;
         f0 = mix(f0, p0 * 0.25, weight);
         f1 = mix(f1, p1 * 0.25, weight);
         f2 = mix(f2, p2 * 0.25, weight);
