@@ -17,6 +17,7 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.view.Gravity
 import android.view.ViewGroup
+import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.LinearLayout
@@ -164,7 +165,8 @@ class MainActivity : Activity() {
         val renderModes = listOf(
             "Shape-aware glyph matching",
             "Contour emphasis",
-            "Classic density ramp"
+            "Classic density ramp",
+            "Braille microdots (2×4 per character)"
         )
         val renderModeAdapter = ArrayAdapter(
             this,
@@ -174,10 +176,28 @@ class MainActivity : Activity() {
         renderModeAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         renderModeSpinner.adapter = renderModeAdapter
         renderModeSpinner.setSelection(0)
+        renderModeSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(
+                parent: AdapterView<*>?,
+                view: android.view.View?,
+                position: Int,
+                id: Long
+            ) {
+                // Temporal history is only used by the two six-feature modes.
+                temporalSwitch.isEnabled = position < 2
+                if (position >= 2) {
+                    temporalSwitch.alpha = 0.55f
+                } else {
+                    temporalSwitch.alpha = 1f
+                }
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
         renderCard.addView(renderModeSpinner, matchWrap())
         addText(
             renderCard,
-            "Shape-aware compares six spatial regions in each cell with measured glyph shapes. Contour mode strengthens boundaries; Classic is the simple brightness ramp.",
+            "Shape-aware compares six spatial regions with measured glyph shapes. Contour strengthens boundaries. Classic is the simple brightness ramp. Braille uses eight independent microdots per cell.",
             11,
             MUTED,
             false,
