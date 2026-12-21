@@ -3,6 +3,7 @@ package com.partha.videoascii
 import android.app.Activity
 import android.content.ContentValues
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -181,14 +182,14 @@ class MainActivity : Activity() {
 
         columnSeek = SeekBar(this).apply {
             max = 820
-            progress = 400
+            progress = 100 // Initial value; set to source-aware density after video selection
             progressTintList = android.content.res.ColorStateList.valueOf(ACCENT)
             thumbTintList = android.content.res.ColorStateList.valueOf(ACCENT)
         }
         renderCard.addView(columnSeek, matchWrap())
         addText(
             renderCard,
-            "80–900 columns. More columns create smaller, finer characters but increase GPU work.",
+            "Density is matched to the source pixels. More columns are not automatically more detail.",
             11,
             MUTED,
             false,
@@ -306,6 +307,14 @@ class MainActivity : Activity() {
                 inputWidth = width.coerceAtLeast(2)
                 inputHeight = height.coerceAtLeast(2)
                 val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+
+                // A source cannot provide more independent detail than its own pixels.
+                val maxColumns = minOf(900, maxOf(80, inputWidth / 2))
+                val suggestedColumns = (inputWidth * 0.30f).roundToInt().coerceIn(80, maxColumns)
+                columnSeek.max = maxColumns - 80
+                columnSeek.progress = suggestedColumns - 80
+                columnLabel.text = "Character columns: " + suggestedColumns + " (recommended)"
+
                 videoLabel.text = displayName(uri)
                 videoMetaLabel.text = inputWidth.toString() + " × " + inputHeight + "  ·  " + formatDuration(durationMs)
             } finally {
