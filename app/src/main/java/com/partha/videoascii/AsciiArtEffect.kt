@@ -61,7 +61,7 @@ class AsciiArtEffect(
     ) : BaseGlShaderProgram(useHdr, 1) {
 
         companion object {
-            private const val GLYPH_WIDTH = 64
+            private const val GLYPH_WIDTH = 52
             private const val GLYPH_HEIGHT = 96
             private const val GLYPH_ASPECT = GLYPH_WIDTH.toFloat() / GLYPH_HEIGHT.toFloat()
 
@@ -253,7 +253,7 @@ class AsciiArtEffect(
         private fun createGlyphPaint(): Paint {
             return Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
                 color = Color.WHITE
-                textSize = 76f
+                textSize = 78f
                 textAlign = Paint.Align.CENTER
                 typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
                 style = Paint.Style.FILL
