@@ -464,14 +464,13 @@ class AsciiArtEffect(
         }
 
         private fun calculateTemporalWeight(presentationTimeUs: Long): Float {
-            if (!hasPreviousFrame || lastPresentationTimeUs == Long.MIN_VALUE) return 0f
-            val deltaUs = presentationTimeUs - lastPresentationTimeUs
-            if (deltaUs <= 0L || deltaUs > 150_000L) return 0f
-
-            // A gentle, timestamp-aware blend: roughly 0.23 previous-frame
-            // contribution at 30 fps, lower for larger frame gaps.
-            val deltaMs = deltaUs / 1000f
-            return (0.35f * kotlin.math.exp(-deltaMs / 80f)).coerceIn(0f, 0.30f)
+            // Roughly 0.23 previous-frame contribution at 30 fps; the policy
+            // reduces it for larger timestamp gaps and bypasses invalid seeks.
+            return TemporalStabilityPolicy.previousFrameWeight(
+                hasPreviousFrame,
+                lastPresentationTimeUs,
+                presentationTimeUs
+            )
         }
 
         private fun copyCurrentStateToHistory() {
