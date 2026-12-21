@@ -33,7 +33,7 @@ class AsciiArtEffect(
 
     override fun isNoOp(inputWidth: Int, inputHeight: Int): Boolean = false
 
-    override fun toGlShaderProgram(context: Context, useHdr: Boolean): AsciiShaderProgram {
+    override fun toGlShaderProgram(context: Context, useHdr: Boolean): BaseGlShaderProgram {
         return AsciiShaderProgram(context, columns.coerceIn(48, 900), colored, useHdr)
     }
 
