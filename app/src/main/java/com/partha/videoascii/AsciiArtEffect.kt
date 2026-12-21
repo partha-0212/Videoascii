@@ -95,6 +95,8 @@ class AsciiArtEffect(
         private var glyphIndexFramebuffer = 0
         private var gridWidth = 0
         private var gridHeight = 0
+        private var indexTargetWidth = 0
+        private var indexTargetHeight = 0
         private var rotateGridForDisplay = false
 
         init {
@@ -139,6 +141,7 @@ class AsciiArtEffect(
                 // Analysis pass: one fragment per character cell.
                 analysisProgram.setFloatUniform("uCellColumns", gridWidth.toFloat())
                 analysisProgram.setFloatUniform("uCellRows", gridHeight.toFloat())
+                analysisProgram.setFloatUniform("uCharCount", resources.glyphCount.toFloat())
                 analysisProgram.setFloatUniform(
                     "uRotateGridForDisplay",
                     if (rotateGridForDisplay) 1f else 0f
@@ -291,8 +294,8 @@ class AsciiArtEffect(
         private fun ensureGlyphIndexTarget(width: Int, height: Int) {
             if (glyphIndexTexture != 0 &&
                 glyphIndexFramebuffer != 0 &&
-                gridWidth == width &&
-                gridHeight == height
+                indexTargetWidth == width &&
+                indexTargetHeight == height
             ) {
                 return
             }
@@ -383,6 +386,8 @@ class AsciiArtEffect(
                     )
                 )
             }
+            indexTargetWidth = width
+            indexTargetHeight = height
         }
 
         private fun createAtlasResources(): AtlasResources {
