@@ -7,7 +7,7 @@ A native Android app that converts ordinary videos into animated character art a
 - Pick a video using Android's document picker.
 - Convert every decoded frame into character art.
 - Export at source size, 1080p, 1440p or 4K UHD.
-- Adjust character density from 80 to 900 columns, with a source-aware recommendation.
+- Adjust character density from 80 to 900 columns, with a source-aware recommendation. The default is 18% of display width to preserve feature structure in smaller clips.
 - Choose between **Shape-aware glyph matching**, **Contour emphasis**, and **Classic density ramp**.
 - Choose white glyphs on black or glyphs tinted with the source video's colours.
 - Preserve the source audio.
@@ -20,7 +20,7 @@ This is a native Kotlin Android app. The renderer is a two-pass OpenGL ES pipeli
 
 1. Android Media3 Transformer decodes the input video and applies the requested output presentation size.
 2. The first GPU pass runs at character-grid resolution. It samples six spatial regions inside each cell and compares them with a runtime-generated glyph codebook.
-3. The codebook contains 5^6 (15,625) quantized six-dimensional signatures. Glyphs and video cells use matching nine-point circular sampling footprints. Each lookup returns the glyph whose measured shape most closely matches the sampled image structure.
+3. The codebook contains 5^6 (15,625) quantized six-dimensional signatures. It measures all 95 printable ASCII characters using the selected device font. Glyphs and video cells use matching nine-point circular sampling footprints. Each lookup returns the glyph whose measured shape most closely matches the sampled image structure.
 4. In Contour emphasis mode, six additional samples outside the cell strengthen boundaries that cross character-cell edges.
 5. The first pass writes one compact glyph index per cell into a small RGBA texture.
 6. The second GPU pass expands those glyph indices into anti-aliased glyphs at the final video resolution.
