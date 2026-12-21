@@ -516,24 +516,33 @@ class AsciiArtEffect(
                 0.50f to 0.78f,
                 0.78f to 0.68f
             )
-            val radiusX = 7
-            val radiusY = 11
+            val radiusX = 6
+            val radiusY = 10
+            val ring = arrayOf(
+                0f to 0f,
+                -1f to 0f,
+                1f to 0f,
+                0f to -1f,
+                0f to 1f,
+                -0.7f to -0.7f,
+                0.7f to -0.7f,
+                -0.7f to 0.7f,
+                0.7f to 0.7f
+            )
 
             sampleCenters.forEachIndexed { region, center ->
                 val xCenter = (GLYPH_WIDTH * center.first).roundToInt()
                 val yCenter = (GLYPH_HEIGHT * center.second).roundToInt()
                 var alphaSum = 0L
-                var count = 0
-                for (dy in -radiusY..radiusY) {
-                    val y = (yCenter + dy).coerceIn(0, GLYPH_HEIGHT - 1)
-                    for (dx in -radiusX..radiusX) {
-                        val x = (xCenter + dx).coerceIn(0, GLYPH_WIDTH - 1)
-                        val offset = (tileY + y) * bitmapWidth + tileX + x
-                        alphaSum += Color.alpha(pixels[offset])
-                        count++
-                    }
+                for ((dxScale, dyScale) in ring) {
+                    val x = (xCenter + (radiusX * dxScale).roundToInt())
+                        .coerceIn(0, GLYPH_WIDTH - 1)
+                    val y = (yCenter + (radiusY * dyScale).roundToInt())
+                        .coerceIn(0, GLYPH_HEIGHT - 1)
+                    val offset = (tileY + y) * bitmapWidth + tileX + x
+                    alphaSum += Color.alpha(pixels[offset])
                 }
-                result[region] = alphaSum.toFloat() / (count * 255f)
+                result[region] = alphaSum.toFloat() / (ring.size * 255f)
             }
             return result
         }
