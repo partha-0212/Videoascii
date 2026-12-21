@@ -74,8 +74,9 @@ class AsciiArtEffect(
             private const val GLYPH_HEIGHT = 96
             private const val ATLAS_COLUMNS = 8
 
-            private const val GLYPH_CANDIDATES =
-                " .,:;!|'\u0060'-_^/\\\\()[]{}<>+xXTLiIlrtfvczunohbdpqwmO0Q#%&@$"
+            // All 95 printable ASCII characters; the codebook measures their
+            // actual runtime font raster rather than assuming a fixed density order.
+            private val GLYPH_CANDIDATES = (32..126).map { it.toChar() }
         }
 
         private data class AtlasResources(
