@@ -42,6 +42,10 @@ Applied in VideoASCII: quantization uses a small deterministic cell-position-anc
 
 Applied in VideoASCII: an optional, timestamp-aware EMA blends the six current quantized features with the previous frame's stored six-feature signature before the next glyph lookup. Two channels store the packed base-5 signature per cell; no full-resolution frame is retained. The blend is mild (about 0.23 previous-frame contribution at 30 fps), invalid timestamp gaps disable it, and a large average feature change bypasses it to avoid scene-cut ghosting. The history texture is refreshed once per frame on the GPU.
 
+### 6. Braille microdot rendering
+
+Braille is a separate representation rather than an ASCII glyph substitute. Each character cell samples eight positions in a 2×4 layout and sets the corresponding Unicode Braille Pattern bits. This gives a compact cell eight independently controlled marks. VideoASCII does not rely on installed Unicode font coverage: it builds a 16×16 atlas of all 256 Braille patterns by drawing anti-aliased dots directly. The selected pattern index is then expanded in the second GPU pass. This mode can preserve fine local texture differently from shape-matched ASCII, though it still cannot invent source detail.
+
 ## Current rendering pipeline
 
 1. Media3 decodes the input video.
@@ -65,6 +69,7 @@ Direct portrait encoding is intentionally not forced. Android hardware encoders 
 
 ## Quality modes
 
+- Braille microdots: eight independent dot samples mapped to all 256 2×4 Braille patterns. Dot atlas is generated directly, independent of system fonts.
 - Shape-aware glyph matching: six-dimensional glyph selection with modest local contrast enhancement. Default.
 - Contour emphasis: shape matching plus external-context samples and stronger contrast near boundaries. More GPU texture reads; useful for high-contrast faces, hair and object outlines.
 - Classic density ramp: a simpler baseline that maps average cell lightness to the density-sorted glyph atlas. Useful for comparisons.
