@@ -68,7 +68,7 @@ class AsciiArtEffect(
             // A broad set of printable ASCII glyphs. We select 32 evenly spaced
             // density levels after measuring their actual raster coverage.
             private const val GLYPH_CANDIDATES =
-                " .`'-,:;!|iIl/\\()[]{}?+_=~<>rctvxyzsJfnuoahkbdpqmwOQ0Z#%&@$"
+                " .'-,:;!|iIl/()[]{}?+_=~<>rctvxyzsJfnuoahkbdpqmwOQ0Z#%&@$"
             private const val GLYPH_LEVELS = 32
         }
 
