@@ -20,12 +20,17 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * GPU character renderer with a perceptual glyph codebook.
+ * Two-pass, GPU-accelerated character renderer.
  *
- * Unlike a brightness ramp, each candidate glyph is represented by six
- * spatial ink-coverage measurements. A 5^6 lookup table chooses the glyph
- * whose spatial structure best matches the source cell. The font atlas and
- * lookup table are built once per export; every video frame stays on the GPU.
+ * Pass 1 runs at character-grid resolution. It samples six spatial regions,
+ * optionally compares external context, and uses a compact 5^6 nearest-glyph
+ * lookup texture to select one glyph per cell.
+ *
+ * Pass 2 expands the selected glyphs over the full-resolution output. It never
+ * repeats the expensive six-dimensional match for every output pixel.
+ *
+ * The only CPU bitmap work is the one-time rasterization of a small glyph atlas.
+ * Decoded video frames remain textures from input to final output.
  */
 @UnstableApi
 class AsciiArtEffect(
@@ -41,14 +46,14 @@ class AsciiArtEffect(
 
     override fun toGlShaderProgram(context: Context, useHdr: Boolean): BaseGlShaderProgram {
         return AsciiShaderProgram(
-            context,
-            columns.coerceIn(48, 900),
-            colored,
-            blackPoint.coerceIn(0f, 0.90f),
-            whitePoint.coerceIn(0.10f, 1f),
-            expectedDisplayAspect,
-            renderMode.coerceIn(0, 2),
-            useHdr
+            context = context,
+            columns = columns.coerceIn(48, 900),
+            colored = colored,
+            blackPoint = blackPoint.coerceIn(0f, 0.90f),
+            whitePoint = whitePoint.coerceIn(0.10f, 1f),
+            expectedDisplayAspect = expectedDisplayAspect,
+            renderMode = renderMode.coerceIn(0, 2),
+            useHdr = useHdr
         )
     }
 
@@ -67,11 +72,8 @@ class AsciiArtEffect(
         companion object {
             private const val GLYPH_WIDTH = 56
             private const val GLYPH_HEIGHT = 96
-            private const val GLYPH_ASPECT = GLYPH_WIDTH.toFloat() / GLYPH_HEIGHT.toFloat()
             private const val ATLAS_COLUMNS = 8
 
-            // Include ordinary tonal glyphs and directional/structural symbols.
-            // The characters are re-sorted by measured ink coverage before atlas upload.
             private const val GLYPH_CANDIDATES =
                 " .,:;!|'\u0060'-_^/\\\\()[]{}<>+xXTLiIlrtfvczunohbdpqwmO0Q#%&@$"
         }
@@ -84,16 +86,28 @@ class AsciiArtEffect(
             val atlasRows: Int
         )
 
-        private val program: GlProgram
+        private val analysisProgram: GlProgram
+        private val renderProgram: GlProgram
         private val resources: AtlasResources
         private val colorMode = if (colored) 1f else 0f
 
+        private var glyphIndexTexture = 0
+        private var glyphIndexFramebuffer = 0
+        private var gridWidth = 0
+        private var gridHeight = 0
+        private var rotateGridForDisplay = false
+
         init {
-            program = try {
-                GlProgram(
+            try {
+                analysisProgram = GlProgram(
                     context,
                     R.raw.vertex_shader_ascii_es2,
-                    R.raw.fragment_shader_ascii_es2
+                    R.raw.fragment_shader_ascii_analyze_es2
+                )
+                renderProgram = GlProgram(
+                    context,
+                    R.raw.vertex_shader_ascii_es2,
+                    R.raw.fragment_shader_ascii_render_es2
                 )
             } catch (error: IOException) {
                 throw VideoFrameProcessingException(error)
@@ -101,15 +115,8 @@ class AsciiArtEffect(
                 throw VideoFrameProcessingException(error)
             }
 
-            program.setBufferAttribute(
-                "aFramePosition",
-                GlUtil.getNormalizedCoordinateBounds(),
-                GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE
-            )
-            val identity = GlUtil.create4x4IdentityMatrix()
-            program.setFloatsUniform("uTransformationMatrix", identity)
-            program.setFloatsUniform("uTexTransformationMatrix", identity)
-
+            configureFullscreenQuad(analysisProgram)
+            configureFullscreenQuad(renderProgram)
             resources = createAtlasResources()
         }
 
@@ -122,39 +129,120 @@ class AsciiArtEffect(
                 GLYPH_WIDTH,
                 GLYPH_HEIGHT
             )
+            gridWidth = geometry.columns
+            gridHeight = geometry.rows
+            rotateGridForDisplay = geometry.rotateGridForDisplay
+
+            ensureGlyphIndexTarget(gridWidth, gridHeight)
+
             try {
-                program.setFloatUniform("uCellColumns", geometry.columns.toFloat())
-                program.setFloatUniform("uCellRows", geometry.rows.toFloat())
-                program.setFloatUniform(
+                // Analysis pass: one fragment per character cell.
+                analysisProgram.setFloatUniform("uCellColumns", gridWidth.toFloat())
+                analysisProgram.setFloatUniform("uCellRows", gridHeight.toFloat())
+                analysisProgram.setFloatUniform(
                     "uRotateGridForDisplay",
-                    if (geometry.rotateGridForDisplay) 1f else 0f
+                    if (rotateGridForDisplay) 1f else 0f
                 )
-                program.setFloatUniform("uCharCount", resources.glyphCount.toFloat())
-                program.setFloatUniform("uAtlasColumns", resources.atlasColumns.toFloat())
-                program.setFloatUniform("uAtlasRows", resources.atlasRows.toFloat())
-                program.setFloatUniform("uColorMode", colorMode)
-                program.setFloatUniform("uBlackPoint", blackPoint)
-                program.setFloatUniform("uWhitePoint", max(blackPoint + 0.08f, whitePoint))
-                program.setFloatUniform("uMode", renderMode.toFloat())
+                analysisProgram.setFloatUniform("uBlackPoint", blackPoint)
+                analysisProgram.setFloatUniform(
+                    "uWhitePoint",
+                    max(blackPoint + 0.08f, whitePoint)
+                )
+                analysisProgram.setFloatUniform("uMode", renderMode.toFloat())
+
+                // Expansion pass: one fragment per output pixel, sampling the
+                // selected glyph index from the small character-grid texture.
+                renderProgram.setFloatUniform("uCellColumns", gridWidth.toFloat())
+                renderProgram.setFloatUniform("uCellRows", gridHeight.toFloat())
+                renderProgram.setFloatUniform("uCharCount", resources.glyphCount.toFloat())
+                renderProgram.setFloatUniform("uAtlasColumns", resources.atlasColumns.toFloat())
+                renderProgram.setFloatUniform("uAtlasRows", resources.atlasRows.toFloat())
+                renderProgram.setFloatUniform("uColorMode", colorMode)
+                renderProgram.setFloatUniform(
+                    "uRotateGridForDisplay",
+                    if (rotateGridForDisplay) 1f else 0f
+                )
             } catch (error: GlUtil.GlException) {
                 throw VideoFrameProcessingException(error)
             }
-            // Keep Media3's actual frame geometry. The shader internally derives
-            // its character grid in display space when the input buffer is rotated.
+
             return Size(inputWidth, inputHeight)
         }
 
         override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) {
+            val previousFramebuffer = IntArray(1)
+            val previousViewport = IntArray(4)
+            GLES20.glGetIntegerv(
+                GLES20.GL_FRAMEBUFFER_BINDING,
+                previousFramebuffer,
+                0
+            )
+            GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, previousViewport, 0)
+
             try {
-                program.use()
-                program.setSamplerTexIdUniform("uTexSampler", inputTexId, 0)
-                program.setSamplerTexIdUniform("uGlyphAtlas", resources.glyphTexture, 1)
-                program.setSamplerTexIdUniform("uFeatureLut", resources.lookupTexture, 2)
-                program.bindAttributesAndUniforms()
+                // PASS 1 — build one glyph ID per character cell.
+                GLES20.glBindFramebuffer(
+                    GLES20.GL_FRAMEBUFFER,
+                    glyphIndexFramebuffer
+                )
+                GLES20.glViewport(0, 0, gridWidth, gridHeight)
+                GLES20.glClearColor(0f, 0f, 0f, 1f)
+                GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+
+                analysisProgram.use()
+                analysisProgram.setSamplerTexIdUniform("uTexSampler", inputTexId, 0)
+                analysisProgram.setSamplerTexIdUniform(
+                    "uFeatureLut",
+                    resources.lookupTexture,
+                    1
+                )
+                analysisProgram.bindAttributesAndUniforms()
                 GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-                val glError = GLES20.glGetError()
-                if (glError != GLES20.GL_NO_ERROR) {
-                    throw GlUtil.GlException("ASCII shader draw failed: GL error $glError")
+
+                val analysisError = GLES20.glGetError()
+                if (analysisError != GLES20.GL_NO_ERROR) {
+                    throw GlUtil.GlException(
+                        "Glyph analysis pass failed: GL error $analysisError"
+                    )
+                }
+            } catch (error: GlUtil.GlException) {
+                throw VideoFrameProcessingException(error, presentationTimeUs)
+            } finally {
+                // Restore Media3's output framebuffer and viewport before pass 2.
+                GLES20.glBindFramebuffer(
+                    GLES20.GL_FRAMEBUFFER,
+                    previousFramebuffer[0]
+                )
+                GLES20.glViewport(
+                    previousViewport[0],
+                    previousViewport[1],
+                    previousViewport[2],
+                    previousViewport[3]
+                )
+            }
+
+            try {
+                // PASS 2 — expand the selected glyphs to the full output size.
+                renderProgram.use()
+                renderProgram.setSamplerTexIdUniform(
+                    "uGlyphIndexTexture",
+                    glyphIndexTexture,
+                    0
+                )
+                renderProgram.setSamplerTexIdUniform(
+                    "uGlyphAtlas",
+                    resources.glyphTexture,
+                    1
+                )
+                renderProgram.setSamplerTexIdUniform("uTexSampler", inputTexId, 2)
+                renderProgram.bindAttributesAndUniforms()
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+
+                val renderError = GLES20.glGetError()
+                if (renderError != GLES20.GL_NO_ERROR) {
+                    throw GlUtil.GlException(
+                        "Glyph expansion pass failed: GL error $renderError"
+                    )
                 }
             } catch (error: GlUtil.GlException) {
                 throw VideoFrameProcessingException(error, presentationTimeUs)
@@ -164,10 +252,19 @@ class AsciiArtEffect(
         override fun release() {
             super.release()
             try {
-                program.delete()
+                analysisProgram.delete()
+                renderProgram.delete()
             } catch (error: GlUtil.GlException) {
                 throw VideoFrameProcessingException(error)
             } finally {
+                if (glyphIndexTexture != 0) {
+                    GLES20.glDeleteTextures(1, intArrayOf(glyphIndexTexture), 0)
+                    glyphIndexTexture = 0
+                }
+                if (glyphIndexFramebuffer != 0) {
+                    GLES20.glDeleteFramebuffers(1, intArrayOf(glyphIndexFramebuffer), 0)
+                    glyphIndexFramebuffer = 0
+                }
                 GLES20.glDeleteTextures(
                     2,
                     intArrayOf(resources.glyphTexture, resources.lookupTexture),
@@ -176,11 +273,118 @@ class AsciiArtEffect(
             }
         }
 
+        private fun configureFullscreenQuad(program: GlProgram) {
+            program.setBufferAttribute(
+                "aFramePosition",
+                GlUtil.getNormalizedCoordinateBounds(),
+                GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE
+            )
+            val identity = GlUtil.create4x4IdentityMatrix()
+            program.setFloatsUniform("uTransformationMatrix", identity)
+            program.setFloatsUniform("uTexTransformationMatrix", identity)
+        }
+
         /**
-         * Rasterizes glyphs once, computes each glyph's 3×2 ink signature,
-         * sorts the atlas by global density (for the classic fallback mode),
-         * then builds a compact nearest-glyph lookup texture.
+         * Allocates a tiny RGBA texture/FBO at character-grid resolution.
+         * Unlike a 4K intermediate bitmap, this is only columns × rows pixels.
          */
+        private fun ensureGlyphIndexTarget(width: Int, height: Int) {
+            if (glyphIndexTexture != 0 &&
+                glyphIndexFramebuffer != 0 &&
+                gridWidth == width &&
+                gridHeight == height
+            ) {
+                return
+            }
+
+            if (glyphIndexTexture != 0) {
+                GLES20.glDeleteTextures(1, intArrayOf(glyphIndexTexture), 0)
+                glyphIndexTexture = 0
+            }
+            if (glyphIndexFramebuffer != 0) {
+                GLES20.glDeleteFramebuffers(1, intArrayOf(glyphIndexFramebuffer), 0)
+                glyphIndexFramebuffer = 0
+            }
+
+            val previousFramebuffer = IntArray(1)
+            val previousTexture = IntArray(1)
+            GLES20.glGetIntegerv(
+                GLES20.GL_FRAMEBUFFER_BINDING,
+                previousFramebuffer,
+                0
+            )
+            GLES20.glGetIntegerv(GLES20.GL_TEXTURE_BINDING_2D, previousTexture, 0)
+
+            val textureIds = IntArray(1)
+            GLES20.glGenTextures(1, textureIds, 0)
+            glyphIndexTexture = textureIds[0]
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, glyphIndexTexture)
+            GLES20.glTexParameteri(
+                GLES20.GL_TEXTURE_2D,
+                GLES20.GL_TEXTURE_MIN_FILTER,
+                GLES20.GL_NEAREST
+            )
+            GLES20.glTexParameteri(
+                GLES20.GL_TEXTURE_2D,
+                GLES20.GL_TEXTURE_MAG_FILTER,
+                GLES20.GL_NEAREST
+            )
+            GLES20.glTexParameteri(
+                GLES20.GL_TEXTURE_2D,
+                GLES20.GL_TEXTURE_WRAP_S,
+                GLES20.GL_CLAMP_TO_EDGE
+            )
+            GLES20.glTexParameteri(
+                GLES20.GL_TEXTURE_2D,
+                GLES20.GL_TEXTURE_WRAP_T,
+                GLES20.GL_CLAMP_TO_EDGE
+            )
+            GLES20.glTexImage2D(
+                GLES20.GL_TEXTURE_2D,
+                0,
+                GLES20.GL_RGBA,
+                width,
+                height,
+                0,
+                GLES20.GL_RGBA,
+                GLES20.GL_UNSIGNED_BYTE,
+                null
+            )
+
+            val framebufferIds = IntArray(1)
+            GLES20.glGenFramebuffers(1, framebufferIds, 0)
+            glyphIndexFramebuffer = framebufferIds[0]
+            GLES20.glBindFramebuffer(
+                GLES20.GL_FRAMEBUFFER,
+                glyphIndexFramebuffer
+            )
+            GLES20.glFramebufferTexture2D(
+                GLES20.GL_FRAMEBUFFER,
+                GLES20.GL_COLOR_ATTACHMENT0,
+                GLES20.GL_TEXTURE_2D,
+                glyphIndexTexture,
+                0
+            )
+            val status = GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER)
+
+            GLES20.glBindFramebuffer(
+                GLES20.GL_FRAMEBUFFER,
+                previousFramebuffer[0]
+            )
+            GLES20.glBindTexture(
+                GLES20.GL_TEXTURE_2D,
+                previousTexture[0]
+            )
+
+            if (status != GLES20.GL_FRAMEBUFFER_COMPLETE) {
+                throw VideoFrameProcessingException(
+                    IllegalStateException(
+                        "Could not create character-grid framebuffer: status $status"
+                    )
+                )
+            }
+        }
+
         private fun createAtlasResources(): AtlasResources {
             val candidates = GLYPH_CANDIDATES.toList().distinct()
             val candidateColumns = ATLAS_COLUMNS
@@ -244,19 +448,19 @@ class AsciiArtEffect(
 
             candidateBitmap.recycle()
 
-            // Normalize every shape dimension independently. A glyph's stem
-            // or ascender can occupy only a small fraction of its sampling patch;
-            // per-dimension normalization prevents those informative features
-            // from being drowned out by the most ink-heavy region.
+            // Normalize each feature axis independently to preserve thin stems,
+            // ascenders and edge strokes that otherwise occupy only a few pixels.
             val maxByDimension = FloatArray(ShapeCodebook.DIMENSIONS) { dimension ->
                 glyphs.maxOf { it.features[dimension] }.coerceAtLeast(0.015f)
             }
             val normalizedFeatures = glyphs.map { glyph ->
                 FloatArray(ShapeCodebook.DIMENSIONS) { dimension ->
-                    (glyph.features[dimension] / maxByDimension[dimension]).coerceIn(0f, 1f)
+                    (glyph.features[dimension] / maxByDimension[dimension])
+                        .coerceIn(0f, 1f)
                 }
             }
             val lookupBytes = ShapeCodebook.buildLookup(normalizedFeatures)
+
             val atlasRows = (glyphs.size + ATLAS_COLUMNS - 1) / ATLAS_COLUMNS
             val atlasBitmap = Bitmap.createBitmap(
                 ATLAS_COLUMNS * GLYPH_WIDTH,
@@ -303,8 +507,8 @@ class AsciiArtEffect(
                 (GLYPH_WIDTH * 0.78f).roundToInt()
             )
             val yCenters = intArrayOf(
-                (GLYPH_HEIGHT * 0.32f).roundToInt(),
-                (GLYPH_HEIGHT * 0.68f).roundToInt()
+                (GLYPH_HEIGHT * 0.30f).roundToInt(),
+                (GLYPH_HEIGHT * 0.70f).roundToInt()
             )
             val radiusX = 7
             val radiusY = 11
