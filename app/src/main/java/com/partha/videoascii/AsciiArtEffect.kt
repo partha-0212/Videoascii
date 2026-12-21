@@ -506,34 +506,34 @@ class AsciiArtEffect(
             tileY: Int
         ): FloatArray {
             val result = FloatArray(ShapeCodebook.DIMENSIONS)
-            val xCenters = intArrayOf(
-                (GLYPH_WIDTH * 0.22f).roundToInt(),
-                (GLYPH_WIDTH * 0.50f).roundToInt(),
-                (GLYPH_WIDTH * 0.78f).roundToInt()
-            )
-            val yCenters = intArrayOf(
-                (GLYPH_HEIGHT * 0.30f).roundToInt(),
-                (GLYPH_HEIGHT * 0.70f).roundToInt()
+            // Staggered six-region sampling better captures diagonals and
+            // gaps than a rigid 3×2 rectangle of sampling points.
+            val sampleCenters = arrayOf(
+                0.22f to 0.32f,
+                0.50f to 0.22f,
+                0.78f to 0.32f,
+                0.22f to 0.68f,
+                0.50f to 0.78f,
+                0.78f to 0.68f
             )
             val radiusX = 7
             val radiusY = 11
 
-            var region = 0
-            for (yCenter in yCenters) {
-                for (xCenter in xCenters) {
-                    var alphaSum = 0L
-                    var count = 0
-                    for (dy in -radiusY..radiusY) {
-                        val y = (yCenter + dy).coerceIn(0, GLYPH_HEIGHT - 1)
-                        for (dx in -radiusX..radiusX) {
-                            val x = (xCenter + dx).coerceIn(0, GLYPH_WIDTH - 1)
-                            val offset = (tileY + y) * bitmapWidth + tileX + x
-                            alphaSum += Color.alpha(pixels[offset])
-                            count++
-                        }
+            sampleCenters.forEachIndexed { region, center ->
+                val xCenter = (GLYPH_WIDTH * center.first).roundToInt()
+                val yCenter = (GLYPH_HEIGHT * center.second).roundToInt()
+                var alphaSum = 0L
+                var count = 0
+                for (dy in -radiusY..radiusY) {
+                    val y = (yCenter + dy).coerceIn(0, GLYPH_HEIGHT - 1)
+                    for (dx in -radiusX..radiusX) {
+                        val x = (xCenter + dx).coerceIn(0, GLYPH_WIDTH - 1)
+                        val offset = (tileY + y) * bitmapWidth + tileX + x
+                        alphaSum += Color.alpha(pixels[offset])
+                        count++
                     }
-                    result[region++] = alphaSum.toFloat() / (count * 255f)
                 }
+                result[region] = alphaSum.toFloat() / (count * 255f)
             }
             return result
         }
