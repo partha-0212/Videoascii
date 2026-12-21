@@ -58,22 +58,15 @@ internal object ShapeCodebook {
             var bestIndex = 0
             var bestDistance = Float.POSITIVE_INFINITY
 
+            // Squared Euclidean distance in normalized six-dimensional shape
+            // space. The square root is unnecessary for nearest-neighbour search.
             for (glyphIndex in glyphFeatures.indices) {
                 val glyph = glyphFeatures[glyphIndex]
                 var distance = 0f
                 for (d in 0 until DIMENSIONS) {
                     val delta = target[d] - glyph[d]
-                    // Weight outer regions slightly more: they carry useful
-                    // information about diagonal strokes and glyph silhouette.
-                    val weight = if (d == 1 || d == 4) 0.90f else 1.10f
-                    distance += weight * delta * delta
+                    distance += delta * delta
                 }
-
-                // A tiny density regularizer resolves near-ties consistently.
-                val targetMean = target.average().toFloat()
-                val glyphMean = glyph.average().toFloat()
-                val meanDelta = targetMean - glyphMean
-                distance += 0.08f * meanDelta * meanDelta
 
                 if (distance < bestDistance) {
                     bestDistance = distance
