@@ -180,7 +180,7 @@ class MainActivity : Activity() {
         renderCard.addView(densityHeader, matchWrap())
 
         columnSeek = SeekBar(this).apply {
-            max = 552
+            max = 820
             progress = 400
             progressTintList = android.content.res.ColorStateList.valueOf(ACCENT)
             thumbTintList = android.content.res.ColorStateList.valueOf(ACCENT)
