@@ -84,7 +84,8 @@ class AsciiArtEffect(
             val lookupTexture: Int,
             val glyphCount: Int,
             val atlasColumns: Int,
-            val atlasRows: Int
+            val atlasRows: Int,
+            val featureScales: FloatArray
         )
 
         private val analysisProgram: GlProgram
@@ -143,6 +144,12 @@ class AsciiArtEffect(
                 analysisProgram.setFloatUniform("uCellColumns", gridWidth.toFloat())
                 analysisProgram.setFloatUniform("uCellRows", gridHeight.toFloat())
                 analysisProgram.setFloatUniform("uCharCount", resources.glyphCount.toFloat())
+                analysisProgram.setFloatUniform("uFeatureScale0", resources.featureScales[0])
+                analysisProgram.setFloatUniform("uFeatureScale1", resources.featureScales[1])
+                analysisProgram.setFloatUniform("uFeatureScale2", resources.featureScales[2])
+                analysisProgram.setFloatUniform("uFeatureScale3", resources.featureScales[3])
+                analysisProgram.setFloatUniform("uFeatureScale4", resources.featureScales[4])
+                analysisProgram.setFloatUniform("uFeatureScale5", resources.featureScales[5])
                 analysisProgram.setFloatUniform(
                     "uRotateGridForDisplay",
                     if (rotateGridForDisplay) 1f else 0f
@@ -496,7 +503,8 @@ class AsciiArtEffect(
                 lookupTexture = lookupTexture,
                 glyphCount = glyphs.size,
                 atlasColumns = ATLAS_COLUMNS,
-                atlasRows = atlasRows
+                atlasRows = atlasRows,
+                featureScales = maxByDimension
             )
         }
 
