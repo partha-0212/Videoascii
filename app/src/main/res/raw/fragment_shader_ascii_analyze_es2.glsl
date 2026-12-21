@@ -31,6 +31,23 @@ float normalizedLuminance(vec2 gridUv) {
     );
 }
 
+float sampleRegion(vec2 center, vec2 cellSize) {
+    vec2 rx = vec2(cellSize.x * 0.107, 0.0);
+    vec2 ry = vec2(0.0, cellSize.y * 0.104);
+    vec2 rd = vec2(cellSize.x * 0.075, cellSize.y * 0.073);
+
+    float value = normalizedLuminance(center);
+    value += normalizedLuminance(center - rx);
+    value += normalizedLuminance(center + rx);
+    value += normalizedLuminance(center - ry);
+    value += normalizedLuminance(center + ry);
+    value += normalizedLuminance(center - rd);
+    value += normalizedLuminance(center + vec2(rd.x, -rd.y));
+    value += normalizedLuminance(center + vec2(-rd.x, rd.y));
+    value += normalizedLuminance(center + rd);
+    return value * (1.0 / 9.0);
+}
+
 float quantizeFeature(float value, float dither) {
     return floor(clamp(value + dither, 0.0, 1.0) * 4.0 + 0.5);
 }
@@ -55,12 +72,13 @@ void main() {
     vec2 p4 = cellOrigin + cellSize * vec2(0.50, 0.78);
     vec2 p5 = cellOrigin + cellSize * vec2(0.78, 0.68);
 
-    float f0 = normalizedLuminance(p0);
-    float f1 = normalizedLuminance(p1);
-    float f2 = normalizedLuminance(p2);
-    float f3 = normalizedLuminance(p3);
-    float f4 = normalizedLuminance(p4);
-    float f5 = normalizedLuminance(p5);
+    // Match the same nine-point circular footprint used to measure every glyph.
+    float f0 = sampleRegion(p0, cellSize);
+    float f1 = sampleRegion(p1, cellSize);
+    float f2 = sampleRegion(p2, cellSize);
+    float f3 = sampleRegion(p3, cellSize);
+    float f4 = sampleRegion(p4, cellSize);
+    float f5 = sampleRegion(p5, cellSize);
 
     // Strong contour mode uses external samples beyond the cell boundaries.
     // They make a boundary crossing the character cell more directional.
