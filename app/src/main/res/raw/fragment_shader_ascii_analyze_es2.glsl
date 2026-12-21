@@ -163,23 +163,9 @@ void main() {
         f5 = m5 * pow(f5 / max(m5, 0.001), directionalExponent);
     }
 
-    // Deterministic cell-space dither avoids temporal sparkle. It perturbs
-    // quantization slightly without changing randomly from frame to frame.
-    float stableNoise = fract(
-        (cellPosition.x * 0.75487766 + cellPosition.y * 0.56984029) * 17.0
-    );
-    float dither = (stableNoise - 0.5) * 0.035;
-
-    q0 = quantizeFeature(f0, dither);
-    q1 = quantizeFeature(f1, dither);
-    q2 = quantizeFeature(f2, dither);
-    q3 = quantizeFeature(f3, dither);
-    q4 = quantizeFeature(f4, dither);
-    q5 = quantizeFeature(f5, dither);
-
-    // Temporal feature hysteresis. The previous frame stores the six
-    // quantized features in two 8-bit channels, while red stores its glyph.
-    // Large per-cell changes (scene cuts / fast motion) bypass smoothing.
+    // Temporal feature hysteresis happens before quantization. This lets
+    // small brightness fluctuations settle near glyph thresholds without
+    // locking the output to an old integer glyph ID.
     if (uHasPreviousFrame > 0.5) {
         vec4 previous = texture2D(uPreviousStateTexture, (cellPosition + 0.5) / grid);
         float previousCode = floor(previous.g * 255.0 + 0.5) +
@@ -193,17 +179,32 @@ void main() {
         float p0 = mod(previousCode, 5.0);
 
         float change = (
-            abs(q0 - p0) + abs(q1 - p1) + abs(q2 - p2) +
-            abs(q3 - p3) + abs(q4 - p4) + abs(q5 - p5)
-        ) / 24.0;
-        float weight = change > 0.42 ? 0.0 : uTemporalWeight;
-        q0 = floor(mix(q0, p0, weight) + 0.5);
-        q1 = floor(mix(q1, p1, weight) + 0.5);
-        q2 = floor(mix(q2, p2, weight) + 0.5);
-        q3 = floor(mix(q3, p3, weight) + 0.5);
-        q4 = floor(mix(q4, p4, weight) + 0.5);
-        q5 = floor(mix(q5, p5, weight) + 0.5);
+            abs(f0 - p0 * 0.25) + abs(f1 - p1 * 0.25) +
+            abs(f2 - p2 * 0.25) + abs(f3 - p3 * 0.25) +
+            abs(f4 - p4 * 0.25) + abs(f5 - p5 * 0.25)
+        ) * (1.0 / 6.0);
+        float weight = change > 0.34 ? 0.0 : uTemporalWeight;
+        f0 = mix(f0, p0 * 0.25, weight);
+        f1 = mix(f1, p1 * 0.25, weight);
+        f2 = mix(f2, p2 * 0.25, weight);
+        f3 = mix(f3, p3 * 0.25, weight);
+        f4 = mix(f4, p4 * 0.25, weight);
+        f5 = mix(f5, p5 * 0.25, weight);
     }
+
+    // Deterministic cell-space dither is anchored to output coordinates, so
+    // the pattern never re-randomizes between consecutive video frames.
+    float stableNoise = fract(
+        (cellPosition.x * 0.75487766 + cellPosition.y * 0.56984029) * 17.0
+    );
+    float dither = (stableNoise - 0.5) * 0.035;
+
+    q0 = quantizeFeature(f0, dither);
+    q1 = quantizeFeature(f1, dither);
+    q2 = quantizeFeature(f2, dither);
+    q3 = quantizeFeature(f3, dither);
+    q4 = quantizeFeature(f4, dither);
+    q5 = quantizeFeature(f5, dither);
 
     float featureCode = packFeatures(q0, q1, q2, q3, q4, q5);
     float lutY = floor(featureCode / 125.0);
