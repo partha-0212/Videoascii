@@ -75,6 +75,7 @@ class MainActivity : Activity() {
     private lateinit var columnLabel: TextView
     private lateinit var columnSeek: SeekBar
     private lateinit var colorSwitch: Switch
+    private lateinit var temporalSwitch: Switch
     private lateinit var exportButton: Button
     private lateinit var progressBar: ProgressBar
     private lateinit var statusLabel: TextView
@@ -239,6 +240,25 @@ class MainActivity : Activity() {
             thumbTintList = android.content.res.ColorStateList.valueOf(ACCENT)
         }
         renderCard.addView(colorSwitch, matchWrap())
+
+        temporalSwitch = Switch(this).apply {
+            text = "Stabilize glyphs between frames"
+            textSize = 14f
+            setTextColor(WHITE)
+            isChecked = true
+            thumbTintList = android.content.res.ColorStateList.valueOf(ACCENT)
+        }
+        val temporalParams = matchWrap().apply { topMargin = dp(8) }
+        renderCard.addView(temporalSwitch, temporalParams)
+        addText(
+            renderCard,
+            "Uses a small amount of previous-frame cell data to reduce shimmer. Large changes and scene cuts bypass smoothing.",
+            11,
+            MUTED,
+            false,
+            4,
+            0
+        )
 
         val exportCard = card(page)
         addText(exportCard, "03  EXPORT", 12, ACCENT, true, 0, 8)
@@ -419,7 +439,8 @@ class MainActivity : Activity() {
                     toneRange.first,
                     toneRange.second,
                     inputWidth.toFloat() / inputHeight.toFloat(),
-                    renderModeSpinner.selectedItemPosition
+                    renderModeSpinner.selectedItemPosition,
+                    temporalSwitch.isChecked
                 )
             )
             val editedItem = EditedMediaItem.Builder(MediaItem.fromUri(source))
