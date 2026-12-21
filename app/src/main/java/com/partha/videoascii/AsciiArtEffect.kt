@@ -512,6 +512,8 @@ class AsciiArtEffect(
         }
 
         private fun createAtlasResources(): AtlasResources {
+            if (renderMode == 3) return createBrailleAtlasResources()
+
             val candidates = GLYPH_CANDIDATES.toList().distinct()
             val candidateColumns = ATLAS_COLUMNS
             val candidateRows = (candidates.size + candidateColumns - 1) / candidateColumns
@@ -617,6 +619,76 @@ class AsciiArtEffect(
                 glyphCount = glyphs.size,
                 atlasColumns = ATLAS_COLUMNS,
                 atlasRows = atlasRows
+            )
+        }
+
+        /**
+         * Creates the 256 Unicode Braille dot patterns as actual anti-aliased
+         * vector circles. This avoids depending on whether the device font has
+         * complete Braille Unicode coverage. Atlas index == Braille bit mask.
+         */
+        private fun createBrailleAtlasResources(): AtlasResources {
+            val brailleColumns = 16
+            val brailleRows = 16
+            val atlasBitmap = Bitmap.createBitmap(
+                brailleColumns * GLYPH_WIDTH,
+                brailleRows * GLYPH_HEIGHT,
+                Bitmap.Config.ARGB_8888
+            )
+            atlasBitmap.eraseColor(Color.TRANSPARENT)
+            val canvas = Canvas(atlasBitmap)
+            val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+                color = Color.WHITE
+                style = Paint.Style.FILL
+            }
+
+            // Unicode Braille bit order: left column dots 1,2,3,7 then
+            // right column dots 4,5,6,8.
+            val dotPositions = arrayOf(
+                17f to 15f,
+                17f to 36f,
+                17f to 57f,
+                39f to 15f,
+                39f to 36f,
+                39f to 57f,
+                17f to 78f,
+                39f to 78f
+            )
+            val radius = 5.2f
+
+            for (pattern in 0 until 256) {
+                val tileX = pattern % brailleColumns
+                val tileY = pattern / brailleColumns
+                val left = tileX * GLYPH_WIDTH
+                val top = tileY * GLYPH_HEIGHT
+
+                for (bit in 0 until 8) {
+                    if ((pattern and (1 shl bit)) != 0) {
+                        val point = dotPositions[bit]
+                        canvas.drawCircle(
+                            left + point.first,
+                            top + point.second,
+                            radius,
+                            dotPaint
+                        )
+                    }
+                }
+            }
+
+            val glyphTexture = uploadBitmapTexture(atlasBitmap)
+            atlasBitmap.recycle()
+
+            // Braille mode does not perform a six-dimensional lookup. Bind a
+            // valid, neutral lookup texture anyway because the analysis shader
+            // shares one program across the ASCII and Braille render modes.
+            val lookupTexture = uploadLookupTexture(ByteArray(ShapeCodebook.ENTRY_COUNT))
+
+            return AtlasResources(
+                glyphTexture = glyphTexture,
+                lookupTexture = lookupTexture,
+                glyphCount = 256,
+                atlasColumns = brailleColumns,
+                atlasRows = brailleRows
             )
         }
 
