@@ -40,7 +40,7 @@ class TemporalStabilityTest {
 
     @Test
     fun sceneCutThresholdRejectsLargeFeatureChange() {
-        assertTrue(TemporalStabilityPolicy.shouldResetForSceneChange(0.43f))
+        assertTrue(TemporalStabilityPolicy.shouldResetForSceneChange(0.35f))
         assertTrue(!TemporalStabilityPolicy.shouldResetForSceneChange(0.15f))
     }
 }
