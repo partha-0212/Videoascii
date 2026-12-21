@@ -519,31 +519,32 @@ class AsciiArtEffect(
             )
             val radiusX = 6
             val radiusY = 10
-            val ring = arrayOf(
-                0f to 0f,
-                -1f to 0f,
-                1f to 0f,
-                0f to -1f,
-                0f to 1f,
-                -0.7f to -0.7f,
-                0.7f to -0.7f,
-                -0.7f to 0.7f,
-                0.7f to 0.7f
-            )
+
+            // Dense one-time supersampling for glyph vectors. The input video
+            // uses a cheaper nine-point approximation of this same circular
+            // footprint, which keeps per-frame GPU work affordable.
+            val offsets = ArrayList<Pair<Int, Int>>()
+            for (dy in -radiusY..radiusY) {
+                for (dx in -radiusX..radiusX) {
+                    val distance =
+                        (dx.toFloat() * dx / (radiusX * radiusX)) +
+                        (dy.toFloat() * dy / (radiusY * radiusY))
+                    if (distance <= 1f) offsets.add(dx to dy)
+                }
+            }
 
             sampleCenters.forEachIndexed { region, center ->
                 val xCenter = (GLYPH_WIDTH * center.first).roundToInt()
                 val yCenter = (GLYPH_HEIGHT * center.second).roundToInt()
                 var alphaSum = 0L
-                for ((dxScale, dyScale) in ring) {
-                    val x = (xCenter + (radiusX * dxScale).roundToInt())
-                        .coerceIn(0, GLYPH_WIDTH - 1)
-                    val y = (yCenter + (radiusY * dyScale).roundToInt())
-                        .coerceIn(0, GLYPH_HEIGHT - 1)
+                for ((dx, dy) in offsets) {
+                    val x = (xCenter + dx).coerceIn(0, GLYPH_WIDTH - 1)
+                    val y = (yCenter + dy).coerceIn(0, GLYPH_HEIGHT - 1)
                     val offset = (tileY + y) * bitmapWidth + tileX + x
                     alphaSum += Color.alpha(pixels[offset])
                 }
-                result[region] = alphaSum.toFloat() / (ring.size * 255f)
+                result[region] =
+                    alphaSum.toFloat() / (offsets.size * 255f)
             }
             return result
         }
