@@ -240,7 +240,7 @@ class AsciiArtEffect(
 
                 // Copy the current glyph IDs and packed six-feature signature
                 // into the persistent state texture for the next video frame.
-                if (temporalStabilization) {
+                if (temporalStabilization && renderMode < 2) {
                     copyCurrentStateToHistory()
                     hasPreviousFrame = true
                     lastPresentationTimeUs = presentationTimeUs
@@ -479,7 +479,7 @@ class AsciiArtEffect(
             // Roughly 0.23 previous-frame contribution at 30 fps; the policy
             // reduces it for larger timestamp gaps and bypasses invalid seeks.
             return TemporalStabilityPolicy.previousFrameWeight(
-                temporalStabilization && hasPreviousFrame,
+                temporalStabilization && renderMode < 2 && hasPreviousFrame,
                 lastPresentationTimeUs,
                 presentationTimeUs
             )
