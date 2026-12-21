@@ -5,6 +5,7 @@ uniform sampler2D uTexSampler;
 uniform sampler2D uFeatureLut;
 uniform float uCellColumns;
 uniform float uCellRows;
+uniform float uCharCount;
 uniform float uBlackPoint;
 uniform float uWhitePoint;
 uniform float uMode;
@@ -35,12 +36,10 @@ float quantizeFeature(float value, float dither) {
 }
 
 void main() {
-    vec2 frameUv = vTexSamplingCoord;
-    vec2 gridUv = frameUv;
-    if (uRotateGridForDisplay > 0.5) {
-        gridUv = vec2(1.0 - frameUv.y, frameUv.x);
-    }
-
+    // This pass renders directly into a gridWidth × gridHeight target, so
+    // its fragment coordinates are already in display-grid orientation.
+    // Only source sampling needs to be rotated back to the decoder buffer.
+    vec2 gridUv = vTexSamplingCoord;
     vec2 grid = vec2(uCellColumns, uCellRows);
     vec2 cellPosition = floor(gridUv * grid);
     vec2 cellSize = 1.0 / grid;
@@ -80,15 +79,8 @@ void main() {
 
     float meanLuma = (f0 + f1 + f2 + f3 + f4 + f5) * (1.0 / 6.0);
     if (uMode > 1.5) {
-        // Classic mode is handled as a density quantization but uses the same
-        // 5-level LUT address format for a deterministic nearest glyph lookup.
-        float q = floor(meanLuma * 4.0 + 0.5);
-        float lutIndex = (((((q * 5.0 + q) * 5.0 + q) * 5.0 + q) * 5.0 + q) * 5.0 + q);
-        float lutY = floor(lutIndex / 125.0);
-        float lutX = lutIndex - lutY * 125.0;
-        vec2 lutUv = (vec2(lutX, lutY) + vec2(0.5)) / 125.0;
-        float encoded = texture2D(uFeatureLut, lutUv).r;
-        gl_FragColor = vec4(encoded, 0.0, 0.0, 1.0);
+        float classicGlyph = floor(meanLuma * (uCharCount - 1.0) + 0.5);
+        gl_FragColor = vec4(classicGlyph / 255.0, 0.0, 0.0, 1.0);
         return;
     }
 
@@ -117,7 +109,8 @@ void main() {
     float lutX = lutIndex - lutY * 125.0;
     vec2 lutUv = (vec2(lutX, lutY) + vec2(0.5)) / 125.0;
     float encodedGlyph = texture2D(uFeatureLut, lutUv).r;
+    float glyphIndex = floor(encodedGlyph * (uCharCount - 1.0) + 0.5);
 
-    // RGBA target stores the index in its red channel for broad GLES2 support.
-    gl_FragColor = vec4(encodedGlyph, 0.0, 0.0, 1.0);
+    // Store the selected glyph as an 8-bit normalized index.
+    gl_FragColor = vec4(glyphIndex / 255.0, 0.0, 0.0, 1.0);
 }
