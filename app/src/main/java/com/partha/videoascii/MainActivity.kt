@@ -298,7 +298,11 @@ class MainActivity : Activity() {
             try {
                 var width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 1920
                 var height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 1080
-                val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                // Metadata dimensions are encoded dimensions. Apply the video rotation
+                // before deciding portrait/landscape geometry for the UI and render target.
+                val rotation = ((retriever
+                    .extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+                    ?.toIntOrNull() ?: 0) % 360 + 360) % 360
                 if (rotation == 90 || rotation == 270) {
                     val swap = width
                     width = height
@@ -306,17 +310,28 @@ class MainActivity : Activity() {
                 }
                 inputWidth = width.coerceAtLeast(2)
                 inputHeight = height.coerceAtLeast(2)
-                val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                val durationMs = retriever
+                    .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                    ?.toLongOrNull() ?: 0L
 
-                // A source cannot provide more independent detail than its own pixels.
+                val orientation = when {
+                    inputHeight > inputWidth -> "PORTRAIT"
+                    inputWidth > inputHeight -> "LANDSCAPE"
+                    else -> "SQUARE"
+                }
+
+                // Keep about 4.5 source pixels per glyph cell as a starting point.
+                // This works consistently for portrait and landscape because columns
+                // follow the display width and rows are derived from the display aspect.
                 val maxColumns = minOf(900, maxOf(80, inputWidth / 2))
-                val suggestedColumns = (inputWidth * 0.30f).roundToInt().coerceIn(80, maxColumns)
+                val suggestedColumns = (inputWidth * 0.22f).roundToInt().coerceIn(80, maxColumns)
                 columnSeek.max = maxColumns - 80
                 columnSeek.progress = suggestedColumns - 80
                 columnLabel.text = "Character columns: " + suggestedColumns + " (recommended)"
 
                 videoLabel.text = displayName(uri)
-                videoMetaLabel.text = inputWidth.toString() + " × " + inputHeight + "  ·  " + formatDuration(durationMs)
+                videoMetaLabel.text = orientation + "  ·  " + inputWidth + " × " +
+                    inputHeight + "  ·  " + formatDuration(durationMs)
             } finally {
                 retriever.release()
             }
@@ -498,7 +513,7 @@ class MainActivity : Activity() {
             1 -> 1920
             2 -> 2560
             3 -> 3840
-            else -> DeviceEncoderLimit.maxSafeLongEdge()
+            else -> DeviceEncoderLimit.maxSafeLongEdge(inputWidth.toFloat() / inputHeight.toFloat())
         }.coerceIn(720, 3840)
     }
 
@@ -712,15 +727,21 @@ class MainActivity : Activity() {
     }
 
     private object DeviceEncoderLimit {
-        fun maxSafeLongEdge(): Int {
+        fun maxSafeLongEdge(displayAspect: Float): Int {
             val candidates = listOf(3840, 2560, 1920, 1280)
+            val safeAspect = displayAspect.takeIf { it.isFinite() && it > 0f } ?: (9f / 16f)
+            // Media3 rotates portrait frames for broadly-supported landscape encoding
+            // by default, then records the display rotation in the MP4 metadata.
+            // Probe the encoder-oriented dimensions (long edge first), not a hard-coded
+            // 16:9 rectangle. This also handles 4:3, 3:4, square and ultrawide sources.
+            val shortToLongRatio = minOf(safeAspect, 1f / safeAspect)
             return try {
                 val codecs = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
                     .filter { it.isEncoder && it.isHardwareAccelerated }
                 for (longEdge in candidates) {
-                    val shortEdge = (longEdge * 9f / 16f).roundToInt().let {
+                    val shortEdge = (longEdge * shortToLongRatio).roundToInt().let {
                         if (it % 2 == 0) it else it - 1
-                    }
+                    }.coerceAtLeast(2)
                     val supported = codecs.any { codec ->
                         try {
                             val type = codec.supportedTypes.firstOrNull {
