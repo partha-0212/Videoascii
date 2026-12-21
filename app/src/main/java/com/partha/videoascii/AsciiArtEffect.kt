@@ -165,6 +165,7 @@ class AsciiArtEffect(
                 GLYPH_HEIGHT,
                 Bitmap.Config.ARGB_8888
             )
+            measurement.eraseColor(Color.TRANSPARENT)
             val measurementCanvas = Canvas(measurement)
             val paint = createGlyphPaint()
             val metrics = paint.fontMetrics
@@ -212,6 +213,7 @@ class AsciiArtEffect(
                 GLYPH_HEIGHT,
                 Bitmap.Config.ARGB_8888
             )
+            atlas.eraseColor(Color.TRANSPARENT)
             val canvas = Canvas(atlas)
             selected.forEachIndexed { index, character ->
                 val centerX = (index + 0.5f) * GLYPH_WIDTH
