@@ -10,6 +10,7 @@ A native Android app that converts ordinary videos into animated character art a
 - Adjust character density from 80 to 900 columns, with a source-aware recommendation. The default is 18% of display width to preserve feature structure in smaller clips.
 - Choose between **Shape-aware glyph matching**, **Contour emphasis**, and **Classic density ramp**.
 - Choose white glyphs on black or glyphs tinted with the source video's colours.
+- Optionally stabilize glyph choices across consecutive frames to reduce shimmer, with scene-cut bypass.
 - Preserve the source audio.
 - Save the finished MP4 to **Movies/VideoASCII** and share it from the app.
 - Process everything locally; no video upload or AI API is involved.
@@ -21,10 +22,11 @@ This is a native Kotlin Android app. The renderer is a two-pass OpenGL ES pipeli
 1. Android Media3 Transformer decodes the input video and applies the requested output presentation size.
 2. The first GPU pass runs at character-grid resolution. It samples six spatial regions inside each cell and compares them with a runtime-generated glyph codebook.
 3. The codebook contains 5^6 (15,625) quantized six-dimensional signatures. It measures all 95 printable ASCII characters using the selected device font. Glyphs and video cells use matching nine-point circular sampling footprints. Each lookup returns the glyph whose measured shape most closely matches the sampled image structure.
-4. In Contour emphasis mode, six additional samples outside the cell strengthen boundaries that cross character-cell edges.
-5. The first pass writes one compact glyph index per cell into a small RGBA texture.
-6. The second GPU pass expands those glyph indices into anti-aliased glyphs at the final video resolution.
-7. Media3 encodes and muxes the output as MP4 while preserving the input audio.
+4. In Contour emphasis mode, ten external context samples influence the six internal features, strengthening boundaries that cross character-cell edges.
+5. The first pass optionally blends the six-feature signature with a small amount of previous-frame history. Large feature changes bypass the blend to avoid smearing scene cuts or fast motion.
+6. The analysis pass writes one compact glyph index and a packed two-byte feature signature per cell into a small RGBA texture.
+7. The second GPU pass expands those glyph indices into anti-aliased glyphs at the final video resolution.
+8. Media3 encodes and muxes the output as MP4 while preserving the input audio.
 
 The glyph atlas is rasterized once per export from Android's monospace font and measured at runtime. This means the matcher follows the glyph shapes actually used on the device. The video itself is never converted into a full-resolution Android Bitmap.
 
@@ -62,7 +64,7 @@ Higher character-column counts only help when the source contains enough pixels 
 
 Shape-aware matching does more work per character cell than a simple brightness ramp. The two-pass design keeps the expensive matching operation at grid resolution, while the full-resolution pass only paints the selected glyphs. Contour emphasis costs additional texture reads. Long 4K exports can still heat a phone or tablet; keep the device cool and allow enough free storage.
 
-The app uses stable clip-wide black/white points and deterministic cell-anchored quantization noise. It does not yet implement temporal EMA/hysteresis of glyph choices across frames; that is documented as a future experiment in the research notes.
+The app uses stable clip-wide black/white points, deterministic cell-anchored quantization noise, and optional timestamp-aware temporal feature stabilization. Previous-frame state is two bytes per character cell; it is not a retained video frame. A scene-change threshold disables smoothing when the local feature vector changes substantially.
 
 ## Project layout
 
@@ -70,6 +72,7 @@ The app uses stable clip-wide black/white points and deterministic cell-anchored
 - app/src/main/java/com/partha/videoascii/AsciiArtEffect.kt — glyph atlas, codebook, framebuffer and two-pass GPU renderer.
 - app/src/main/java/com/partha/videoascii/ShapeCodebook.kt — six-dimensional codebook generator.
 - app/src/main/java/com/partha/videoascii/RendererGeometry.kt — portrait/landscape display-space grid calculation.
+- app/src/main/java/com/partha/videoascii/TemporalStabilityPolicy.kt — timestamp-aware previous-frame blend policy.
 - app/src/main/res/raw/ — OpenGL ES shaders.
 - app/src/test/ — shape codebook and orientation geometry tests.
 - RENDERING_RESEARCH.md — research and algorithm decisions.
