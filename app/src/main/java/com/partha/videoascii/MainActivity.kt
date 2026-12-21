@@ -351,7 +351,7 @@ class MainActivity : Activity() {
                 // This works consistently for portrait and landscape because columns
                 // follow the display width and rows are derived from the display aspect.
                 val maxColumns = minOf(900, maxOf(80, inputWidth / 2))
-                val suggestedColumns = (inputWidth * 0.22f).roundToInt().coerceIn(80, maxColumns)
+                val suggestedColumns = (inputWidth * 0.18f).roundToInt().coerceIn(80, maxColumns)
                 columnSeek.max = maxColumns - 80
                 columnSeek.progress = suggestedColumns - 80
                 columnLabel.text = "Character columns: " + suggestedColumns + " (recommended)"
