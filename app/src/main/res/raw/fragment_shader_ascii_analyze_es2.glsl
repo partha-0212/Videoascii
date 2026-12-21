@@ -6,12 +6,6 @@ uniform sampler2D uFeatureLut;
 uniform float uCellColumns;
 uniform float uCellRows;
 uniform float uCharCount;
-uniform float uFeatureScale0;
-uniform float uFeatureScale1;
-uniform float uFeatureScale2;
-uniform float uFeatureScale3;
-uniform float uFeatureScale4;
-uniform float uFeatureScale5;
 uniform float uBlackPoint;
 uniform float uWhitePoint;
 uniform float uMode;
@@ -86,30 +80,67 @@ void main() {
     float f4 = sampleRegion(p4, cellSize);
     float f5 = sampleRegion(p5, cellSize);
 
-    // Strong contour mode uses external samples beyond the cell boundaries.
-    // They make a boundary crossing the character cell more directional.
+    // Ten external context samples surround the cell. Their values are
+    // shared across nearby internal regions, so a strong edge can influence
+    // more than one glyph feature instead of producing a one-cell staircase.
+    vec2 e0 = cellOrigin + cellSize * vec2(0.10, -0.30);
+    vec2 e1 = cellOrigin + cellSize * vec2(0.50, -0.30);
+    vec2 e2 = cellOrigin + cellSize * vec2(0.90, -0.30);
+    vec2 e3 = cellOrigin + cellSize * vec2(-0.30, 0.35);
+    vec2 e4 = cellOrigin + cellSize * vec2(1.30, 0.35);
+    vec2 e5 = cellOrigin + cellSize * vec2(-0.30, 0.78);
+    vec2 e6 = cellOrigin + cellSize * vec2(1.30, 0.78);
+    vec2 e7 = cellOrigin + cellSize * vec2(-0.10, 1.30);
+    vec2 e8 = cellOrigin + cellSize * vec2(0.38, 1.30);
+    vec2 e9 = cellOrigin + cellSize * vec2(0.78, 1.30);
+
+    float external0 = sampleRegion(e0, cellSize);
+    float external1 = sampleRegion(e1, cellSize);
+    float external2 = sampleRegion(e2, cellSize);
+    float external3 = sampleRegion(e3, cellSize);
+    float external4 = sampleRegion(e4, cellSize);
+    float external5 = sampleRegion(e5, cellSize);
+    float external6 = sampleRegion(e6, cellSize);
+    float external7 = sampleRegion(e7, cellSize);
+    float external8 = sampleRegion(e8, cellSize);
+    float external9 = sampleRegion(e9, cellSize);
+
+    float meanLuma = (f0 + f1 + f2 + f3 + f4 + f5) * (1.0 / 6.0);
+    if (uMode > 1.5) {
+        float classicGlyph = floor(meanLuma * (uCharCount - 1.0) + 0.5);
+        gl_FragColor = vec4(classicGlyph / 255.0, 0.0, 0.0, 1.0);
+        return;
+    }
+
+    // Global contrast enhancement: divide every feature by the strongest
+    // internal feature, apply an exponent, then restore the original range.
+    // Uniform vectors are largely unchanged; boundaries are made more legible.
+    float globalMax = max(max(max(f0, f1), max(f2, f3)), max(f4, f5));
+    float safeGlobalMax = max(globalMax, 0.02);
+    float globalExponent = uMode < 0.5 ? 1.55 : 1.70;
+    f0 = safeGlobalMax * pow(clamp(f0 / safeGlobalMax, 0.0, 1.0), globalExponent);
+    f1 = safeGlobalMax * pow(clamp(f1 / safeGlobalMax, 0.0, 1.0), globalExponent);
+    f2 = safeGlobalMax * pow(clamp(f2 / safeGlobalMax, 0.0, 1.0), globalExponent);
+    f3 = safeGlobalMax * pow(clamp(f3 / safeGlobalMax, 0.0, 1.0), globalExponent);
+    f4 = safeGlobalMax * pow(clamp(f4 / safeGlobalMax, 0.0, 1.0), globalExponent);
+    f5 = safeGlobalMax * pow(clamp(f5 / safeGlobalMax, 0.0, 1.0), globalExponent);
+
     if (uMode > 0.5 && uMode < 1.5) {
-        float c0 = normalizedLuminance(p0 + cellSize * vec2(-0.48, -0.22));
-        float c1 = normalizedLuminance(p1 + cellSize * vec2(0.00, -0.52));
-        float c2 = normalizedLuminance(p2 + cellSize * vec2(0.48, -0.22));
-        float c3 = normalizedLuminance(p3 + cellSize * vec2(-0.48, 0.22));
-        float c4 = normalizedLuminance(p4 + cellSize * vec2(0.00, 0.52));
-        float c5 = normalizedLuminance(p5 + cellSize * vec2(0.48, 0.22));
-        // Directional contrast normalization: compare the sample inside the
-        // cell against its paired external context. The shared maximum keeps
-        // the brighter side anchored while the power curve strengthens shape.
-        float m0 = max(max(f0, c0), 0.001);
-        float m1 = max(max(f1, c1), 0.001);
-        float m2 = max(max(f2, c2), 0.001);
-        float m3 = max(max(f3, c3), 0.001);
-        float m4 = max(max(f4, c4), 0.001);
-        float m5 = max(max(f5, c5), 0.001);
-        f0 = m0 * pow(f0 / m0, 1.42);
-        f1 = m1 * pow(f1 / m1, 1.42);
-        f2 = m2 * pow(f2 / m2, 1.42);
-        f3 = m3 * pow(f3 / m3, 1.42);
-        f4 = m4 * pow(f4 / m4, 1.42);
-        f5 = m5 * pow(f5 / m5, 1.42);
+        // Widened directional contrast. External circles influence multiple
+        // internal regions, following the 6-to-10 neighborhood map.
+        float m0 = max(max(max(max(f0, external0), external1), external2), external4);
+        float m1 = max(max(max(max(f1, external0), external1), external3), external5);
+        float m2 = max(max(max(f2, external2), external4), external6);
+        float m3 = max(max(max(f3, external3), external5), external7);
+        float m4 = max(max(max(max(f4, external4), external6), external8), external9);
+        float m5 = max(max(max(max(f5, external5), external7), external8), external9);
+        const float directionalExponent = 1.55;
+        f0 = m0 * pow(f0 / max(m0, 0.001), directionalExponent);
+        f1 = m1 * pow(f1 / max(m1, 0.001), directionalExponent);
+        f2 = m2 * pow(f2 / max(m2, 0.001), directionalExponent);
+        f3 = m3 * pow(f3 / max(m3, 0.001), directionalExponent);
+        f4 = m4 * pow(f4 / max(m4, 0.001), directionalExponent);
+        f5 = m5 * pow(f5 / max(m5, 0.001), directionalExponent);
     }
 
     float meanLuma = (f0 + f1 + f2 + f3 + f4 + f5) * (1.0 / 6.0);
@@ -138,16 +169,15 @@ void main() {
     );
     float dither = (stableNoise - 0.5) * 0.045;
 
-    // Glyph vectors were normalized independently on each axis during
-    // codebook construction. Apply exactly the same scales to the image vector
-    // before quantization; otherwise a nearest-neighbour lookup compares
-    // incompatible coordinate systems and collapses toward a few dense glyphs.
-    float q0 = quantizeFeature(f0 / max(uFeatureScale0, 0.015), dither);
-    float q1 = quantizeFeature(f1 / max(uFeatureScale1, 0.015), dither);
-    float q2 = quantizeFeature(f2 / max(uFeatureScale2, 0.015), dither);
-    float q3 = quantizeFeature(f3 / max(uFeatureScale3, 0.015), dither);
-    float q4 = quantizeFeature(f4 / max(uFeatureScale4, 0.015), dither);
-    float q5 = quantizeFeature(f5 / max(uFeatureScale5, 0.015), dither);
+    // Normalize only the glyph shape vectors when building the codebook.
+    // Keep the source sampling vector in its natural [0,1] luminance domain,
+    // matching the reference algorithm's shape-space lookup.
+    float q0 = quantizeFeature(f0, dither);
+    float q1 = quantizeFeature(f1, dither);
+    float q2 = quantizeFeature(f2, dither);
+    float q3 = quantizeFeature(f3, dither);
+    float q4 = quantizeFeature(f4, dither);
+    float q5 = quantizeFeature(f5, dither);
     float lutIndex = (((((q0 * 5.0 + q1) * 5.0 + q2) * 5.0 + q3) * 5.0 + q4) * 5.0 + q5);
     float lutY = floor(lutIndex / 125.0);
     float lutX = lutIndex - lutY * 125.0;
