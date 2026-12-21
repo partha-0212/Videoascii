@@ -347,7 +347,8 @@ class MainActivity : Activity() {
             outputWidth = evenDimension(longEdge * aspect)
         }
 
-        val columns = (columnSeek.progress + 80).coerceIn(80, 900)
+        val maxColumns = minOf(900, maxOf(80, inputWidth / 2))
+        val columns = (columnSeek.progress + 80).coerceIn(80, maxColumns)
         val bitrate = when {
             longEdge >= 3800 -> 48_000_000
             longEdge >= 2500 -> 28_000_000
@@ -360,7 +361,8 @@ class MainActivity : Activity() {
 
         setExporting(true)
         progressBar.progress = 0
-        statusLabel.text = "Preparing " + outputWidth + " × " + outputHeight + " output · " + columns + " character columns…"
+        statusLabel.text = "Analysing video contrast for " + columns + " character columns…"
+        val toneRange = estimateToneRange(source)
 
         try {
             val videoEffects = listOf(
@@ -369,7 +371,7 @@ class MainActivity : Activity() {
                     outputHeight,
                     Presentation.LAYOUT_SCALE_TO_FIT
                 ),
-                AsciiArtEffect(columns, colorSwitch.isChecked)
+                AsciiArtEffect(columns, colorSwitch.isChecked, toneRange.first, toneRange.second)
             )
             val editedItem = EditedMediaItem.Builder(MediaItem.fromUri(source))
                 .setEffects(Effects(emptyList(), videoEffects))
@@ -423,6 +425,71 @@ class MainActivity : Activity() {
             temporaryOutput.delete()
             finishWithError("Could not start export: " + (error.message ?: error.javaClass.simpleName))
         }
+    }
+
+
+    private fun estimateToneRange(uri: Uri): Pair<Float, Float> {
+        val retriever = MediaMetadataRetriever()
+        val samples = ArrayList<Float>(100_000)
+        try {
+            retriever.setDataSource(this, uri)
+            val durationMs = retriever
+                .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull() ?: 0L
+
+            // Use the same fixed range for every frame to avoid contrast flicker.
+            for (index in 0 until 10) {
+                val timeMs = if (durationMs > 0L) {
+                    durationMs * (index + 1) / 11
+                } else {
+                    index * 100L
+                }
+                val bitmap = retriever.getScaledFrameAtTime(
+                    timeMs * 1000L,
+                    MediaMetadataRetriever.OPTION_CLOSEST,
+                    128,
+                    128
+                ) ?: continue
+
+                try {
+                    val pixels = IntArray(bitmap.width * bitmap.height)
+                    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                    for (pixelIndex in pixels.indices step 3) {
+                        val pixel = pixels[pixelIndex]
+                        val luminance = (
+                            0.2126f * Color.red(pixel) +
+                            0.7152f * Color.green(pixel) +
+                            0.0722f * Color.blue(pixel)
+                        ) / 255f
+                        samples.add(luminance)
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+        } catch (_: Exception) {
+            return 0.22f to 0.94f
+        } finally {
+            retriever.release()
+        }
+
+        if (samples.size < 256) return 0.22f to 0.94f
+        samples.sort()
+
+        fun percentile(fraction: Float): Float {
+            val index = (fraction * (samples.size - 1)).roundToInt()
+                .coerceIn(0, samples.lastIndex)
+            return samples[index]
+        }
+
+        var black = (percentile(0.02f) - 0.015f).coerceIn(0.02f, 0.82f)
+        var white = (percentile(0.98f) + 0.015f).coerceIn(0.18f, 1.0f)
+        if (white - black < 0.25f) {
+            val centre = (white + black) * 0.5f
+            black = (centre - 0.125f).coerceAtLeast(0f)
+            white = (centre + 0.125f).coerceAtMost(1f)
+        }
+        return black to white
     }
 
     private fun resolveLongEdge(selection: Int): Int {
