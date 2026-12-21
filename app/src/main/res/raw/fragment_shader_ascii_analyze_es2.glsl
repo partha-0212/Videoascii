@@ -3,6 +3,8 @@ precision highp float;
 
 uniform sampler2D uTexSampler;
 uniform sampler2D uFeatureLut;
+uniform sampler2D uPreviousStateTexture;
+
 uniform float uCellColumns;
 uniform float uCellRows;
 uniform float uCharCount;
@@ -10,6 +12,8 @@ uniform float uBlackPoint;
 uniform float uWhitePoint;
 uniform float uMode;
 uniform float uRotateGridForDisplay;
+uniform float uHasPreviousFrame;
+uniform float uTemporalWeight;
 
 varying vec2 vTexSamplingCoord;
 
@@ -52,19 +56,20 @@ float quantizeFeature(float value, float dither) {
     return floor(clamp(value + dither, 0.0, 1.0) * 4.0 + 0.5);
 }
 
+float packFeatures(float q0, float q1, float q2, float q3, float q4, float q5) {
+    return (((((q0 * 5.0 + q1) * 5.0 + q2) * 5.0 + q3) * 5.0 + q4) * 5.0 + q5);
+}
+
 void main() {
-    // This pass renders directly into a gridWidth × gridHeight target, so
-    // its fragment coordinates are already in display-grid orientation.
-    // Only source sampling needs to be rotated back to the decoder buffer.
+    // This pass renders directly into the character-grid framebuffer. Source
+    // samples are transformed back into the decoder's buffer coordinates.
     vec2 gridUv = vTexSamplingCoord;
     vec2 grid = vec2(uCellColumns, uCellRows);
     vec2 cellPosition = floor(gridUv * grid);
     vec2 cellSize = 1.0 / grid;
     vec2 cellOrigin = cellPosition / grid;
 
-    // Six independent samples capture left/right, top/bottom and diagonal structure.
-    // Staggered sampling points follow the glyph's real visual footprint and
-    // capture diagonal/centre strokes with fewer samples than a dense grid.
+    // Six staggered internal sampling circles.
     vec2 p0 = cellOrigin + cellSize * vec2(0.22, 0.32);
     vec2 p1 = cellOrigin + cellSize * vec2(0.50, 0.22);
     vec2 p2 = cellOrigin + cellSize * vec2(0.78, 0.32);
@@ -72,7 +77,6 @@ void main() {
     vec2 p4 = cellOrigin + cellSize * vec2(0.50, 0.78);
     vec2 p5 = cellOrigin + cellSize * vec2(0.78, 0.68);
 
-    // Match the same nine-point circular footprint used to measure every glyph.
     float f0 = sampleRegion(p0, cellSize);
     float f1 = sampleRegion(p1, cellSize);
     float f2 = sampleRegion(p2, cellSize);
@@ -80,41 +84,32 @@ void main() {
     float f4 = sampleRegion(p4, cellSize);
     float f5 = sampleRegion(p5, cellSize);
 
-    // Ten external context samples surround the cell. Their values are
-    // shared across nearby internal regions, so a strong edge can influence
-    // more than one glyph feature instead of producing a one-cell staircase.
-    vec2 e0 = cellOrigin + cellSize * vec2(0.10, -0.30);
-    vec2 e1 = cellOrigin + cellSize * vec2(0.50, -0.30);
-    vec2 e2 = cellOrigin + cellSize * vec2(0.90, -0.30);
-    vec2 e3 = cellOrigin + cellSize * vec2(-0.30, 0.35);
-    vec2 e4 = cellOrigin + cellSize * vec2(1.30, 0.35);
-    vec2 e5 = cellOrigin + cellSize * vec2(-0.30, 0.78);
-    vec2 e6 = cellOrigin + cellSize * vec2(1.30, 0.78);
-    vec2 e7 = cellOrigin + cellSize * vec2(-0.10, 1.30);
-    vec2 e8 = cellOrigin + cellSize * vec2(0.38, 1.30);
-    vec2 e9 = cellOrigin + cellSize * vec2(0.78, 1.30);
-
-    float external0 = sampleRegion(e0, cellSize);
-    float external1 = sampleRegion(e1, cellSize);
-    float external2 = sampleRegion(e2, cellSize);
-    float external3 = sampleRegion(e3, cellSize);
-    float external4 = sampleRegion(e4, cellSize);
-    float external5 = sampleRegion(e5, cellSize);
-    float external6 = sampleRegion(e6, cellSize);
-    float external7 = sampleRegion(e7, cellSize);
-    float external8 = sampleRegion(e8, cellSize);
-    float external9 = sampleRegion(e9, cellSize);
-
     float meanLuma = (f0 + f1 + f2 + f3 + f4 + f5) * (1.0 / 6.0);
+    float q0;
+    float q1;
+    float q2;
+    float q3;
+    float q4;
+    float q5;
+
     if (uMode > 1.5) {
+        // Classic mode keeps one density decision but still stores its feature
+        // signature, allowing the next frame to use the same temporal state.
         float classicGlyph = floor(meanLuma * (uCharCount - 1.0) + 0.5);
-        gl_FragColor = vec4(classicGlyph / 255.0, 0.0, 0.0, 1.0);
+        float q = floor(meanLuma * 4.0 + 0.5);
+        q0 = q; q1 = q; q2 = q; q3 = q; q4 = q; q5 = q;
+        float stateCode = packFeatures(q0, q1, q2, q3, q4, q5);
+        gl_FragColor = vec4(
+            classicGlyph / 255.0,
+            mod(stateCode, 256.0) / 255.0,
+            floor(stateCode / 256.0) / 255.0,
+            1.0
+        );
         return;
     }
 
-    // Global contrast enhancement: divide every feature by the strongest
-    // internal feature, apply an exponent, then restore the original range.
-    // Uniform vectors are largely unchanged; boundaries are made more legible.
+    // Global contrast enhancement preserves the strongest feature while
+    // expanding differences within the six-dimensional shape vector.
     float globalMax = max(max(max(f0, f1), max(f2, f3)), max(f4, f5));
     float safeGlobalMax = max(globalMax, 0.02);
     float globalExponent = uMode < 0.5 ? 1.55 : 1.70;
@@ -126,8 +121,33 @@ void main() {
     f5 = safeGlobalMax * pow(clamp(f5 / safeGlobalMax, 0.0, 1.0), globalExponent);
 
     if (uMode > 0.5 && uMode < 1.5) {
-        // Widened directional contrast. External circles influence multiple
-        // internal regions, following the 6-to-10 neighborhood map.
+        // Ten external circles are shared across neighboring internal
+        // features, spreading edge contrast beyond a single sampling point.
+        vec2 e0 = cellOrigin + cellSize * vec2(0.10, -0.30);
+        vec2 e1 = cellOrigin + cellSize * vec2(0.50, -0.30);
+        vec2 e2 = cellOrigin + cellSize * vec2(0.90, -0.30);
+        vec2 e3 = cellOrigin + cellSize * vec2(-0.30, 0.35);
+        vec2 e4 = cellOrigin + cellSize * vec2(1.30, 0.35);
+        vec2 e5 = cellOrigin + cellSize * vec2(-0.30, 0.78);
+        vec2 e6 = cellOrigin + cellSize * vec2(1.30, 0.78);
+        vec2 e7 = cellOrigin + cellSize * vec2(-0.10, 1.30);
+        vec2 e8 = cellOrigin + cellSize * vec2(0.38, 1.30);
+        vec2 e9 = cellOrigin + cellSize * vec2(0.78, 1.30);
+
+        float external0 = sampleRegion(e0, cellSize);
+        float external1 = sampleRegion(e1, cellSize);
+        float external2 = sampleRegion(e2, cellSize);
+        float external3 = sampleRegion(e3, cellSize);
+        float external4 = sampleRegion(e4, cellSize);
+        float external5 = sampleRegion(e5, cellSize);
+        float external6 = sampleRegion(e6, cellSize);
+        float external7 = sampleRegion(e7, cellSize);
+        float external8 = sampleRegion(e8, cellSize);
+        float external9 = sampleRegion(e9, cellSize);
+
+        // Each internal feature is influenced by the external circles that
+        // can reach it. The local maximum anchors the light side while the
+        // exponent darkens only the weaker side.
         float m0 = max(max(max(max(f0, external0), external1), external2), external4);
         float m1 = max(max(max(max(f1, external0), external1), external3), external5);
         float m2 = max(max(max(f2, external2), external4), external6);
@@ -143,48 +163,60 @@ void main() {
         f5 = m5 * pow(f5 / max(m5, 0.001), directionalExponent);
     }
 
-    float meanLuma = (f0 + f1 + f2 + f3 + f4 + f5) * (1.0 / 6.0);
-    if (uMode > 1.5) {
-        float classicGlyph = floor(meanLuma * (uCharCount - 1.0) + 0.5);
-        gl_FragColor = vec4(classicGlyph / 255.0, 0.0, 0.0, 1.0);
-        return;
-    }
-
-    // Global vector contrast: preserve the cell's strongest feature, then
-    // spread weaker features away from the mean without normalizing each
-    // dimension independently (that would amplify noise in flat areas).
-    float vectorMax = max(max(max(f0, f1), max(f2, f3)), max(f4, f5));
-    float vectorExponent = uMode < 0.5 ? 1.10 : 1.24;
-    float safeMax = max(vectorMax, 0.025);
-    f0 = safeMax * pow(clamp(f0 / safeMax, 0.0, 1.0), vectorExponent);
-    f1 = safeMax * pow(clamp(f1 / safeMax, 0.0, 1.0), vectorExponent);
-    f2 = safeMax * pow(clamp(f2 / safeMax, 0.0, 1.0), vectorExponent);
-    f3 = safeMax * pow(clamp(f3 / safeMax, 0.0, 1.0), vectorExponent);
-    f4 = safeMax * pow(clamp(f4 / safeMax, 0.0, 1.0), vectorExponent);
-    f5 = safeMax * pow(clamp(f5 / safeMax, 0.0, 1.0), vectorExponent);
-
-    // Cell-position-anchored dither remains stable across adjacent video frames.
+    // Deterministic cell-space dither avoids temporal sparkle. It perturbs
+    // quantization slightly without changing randomly from frame to frame.
     float stableNoise = fract(
         (cellPosition.x * 0.75487766 + cellPosition.y * 0.56984029) * 17.0
     );
-    float dither = (stableNoise - 0.5) * 0.045;
+    float dither = (stableNoise - 0.5) * 0.035;
 
-    // Normalize only the glyph shape vectors when building the codebook.
-    // Keep the source sampling vector in its natural [0,1] luminance domain,
-    // matching the reference algorithm's shape-space lookup.
-    float q0 = quantizeFeature(f0, dither);
-    float q1 = quantizeFeature(f1, dither);
-    float q2 = quantizeFeature(f2, dither);
-    float q3 = quantizeFeature(f3, dither);
-    float q4 = quantizeFeature(f4, dither);
-    float q5 = quantizeFeature(f5, dither);
-    float lutIndex = (((((q0 * 5.0 + q1) * 5.0 + q2) * 5.0 + q3) * 5.0 + q4) * 5.0 + q5);
-    float lutY = floor(lutIndex / 125.0);
-    float lutX = lutIndex - lutY * 125.0;
+    q0 = quantizeFeature(f0, dither);
+    q1 = quantizeFeature(f1, dither);
+    q2 = quantizeFeature(f2, dither);
+    q3 = quantizeFeature(f3, dither);
+    q4 = quantizeFeature(f4, dither);
+    q5 = quantizeFeature(f5, dither);
+
+    // Temporal feature hysteresis. The previous frame stores the six
+    // quantized features in two 8-bit channels, while red stores its glyph.
+    // Large per-cell changes (scene cuts / fast motion) bypass smoothing.
+    if (uHasPreviousFrame > 0.5) {
+        vec4 previous = texture2D(uPreviousStateTexture, (cellPosition + 0.5) / grid);
+        float previousCode = floor(previous.g * 255.0 + 0.5) +
+            floor(previous.b * 255.0 + 0.5) * 256.0;
+
+        float p5 = mod(previousCode, 5.0); previousCode = floor(previousCode / 5.0);
+        float p4 = mod(previousCode, 5.0); previousCode = floor(previousCode / 5.0);
+        float p3 = mod(previousCode, 5.0); previousCode = floor(previousCode / 5.0);
+        float p2 = mod(previousCode, 5.0); previousCode = floor(previousCode / 5.0);
+        float p1 = mod(previousCode, 5.0); previousCode = floor(previousCode / 5.0);
+        float p0 = mod(previousCode, 5.0);
+
+        float change = (
+            abs(q0 - p0) + abs(q1 - p1) + abs(q2 - p2) +
+            abs(q3 - p3) + abs(q4 - p4) + abs(q5 - p5)
+        ) / 24.0;
+        float weight = change > 0.42 ? 0.0 : uTemporalWeight;
+        q0 = floor(mix(q0, p0, weight) + 0.5);
+        q1 = floor(mix(q1, p1, weight) + 0.5);
+        q2 = floor(mix(q2, p2, weight) + 0.5);
+        q3 = floor(mix(q3, p3, weight) + 0.5);
+        q4 = floor(mix(q4, p4, weight) + 0.5);
+        q5 = floor(mix(q5, p5, weight) + 0.5);
+    }
+
+    float featureCode = packFeatures(q0, q1, q2, q3, q4, q5);
+    float lutY = floor(featureCode / 125.0);
+    float lutX = featureCode - lutY * 125.0;
     vec2 lutUv = (vec2(lutX, lutY) + vec2(0.5)) / 125.0;
     float encodedGlyph = texture2D(uFeatureLut, lutUv).r;
     float glyphIndex = floor(encodedGlyph * (uCharCount - 1.0) + 0.5);
 
-    // Store the selected glyph as an 8-bit normalized index.
-    gl_FragColor = vec4(glyphIndex / 255.0, 0.0, 0.0, 1.0);
+    // RGBA output: red = selected glyph ID, green/blue = packed feature code.
+    gl_FragColor = vec4(
+        glyphIndex / 255.0,
+        mod(featureCode, 256.0) / 255.0,
+        floor(featureCode / 256.0) / 255.0,
+        1.0
+    );
 }
