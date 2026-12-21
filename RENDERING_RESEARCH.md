@@ -18,7 +18,7 @@ This is generated once per export. Video frames do not perform a CPU nearest-nei
 
 The same article shows that even a good shape vector can blur boundaries between adjacent regions. It compares the six samples inside a cell with nearby samples outside that cell, then strengthens differences in the sampling vector. This helps characters follow boundaries instead of averaging them away.
 
-Applied in VideoASCII: the optional Contour emphasis mode samples six nearby locations just outside the cell and increases the inside/outside difference before matching. It costs additional texture reads, so it is optional rather than the default.
+Applied in VideoASCII: the optional Contour emphasis mode samples ten circular context locations outside the cell. A shared context sample can affect multiple internal features; each feature is normalized against its maximum internal/external value and passed through a contrast exponent. It costs ten additional region samples per cell, so it is optional rather than the default.
 
 ### 3. Edge-aware symbol selection
 
@@ -40,7 +40,7 @@ Error-diffusion and blue-noise methods are widely used in halftoning to represen
 
 Applied in VideoASCII: quantization uses a small deterministic cell-position-anchored perturbation. It is stable in output coordinates, so the same cell does not receive a new random threshold every frame. Clip-wide black/white points are also estimated before export and held constant for the entire clip.
 
-Not yet implemented: temporal hysteresis/EMA of glyph choices across frames. That requires persistent previous-frame cell state (a ping-pong GPU texture) and careful handling of seeks, scene cuts and dropped frames. It is a planned experiment, not something the current code claims to do.
+Applied in VideoASCII: an optional, timestamp-aware EMA blends the six current quantized features with the previous frame's stored six-feature signature before the next glyph lookup. Two channels store the packed base-5 signature per cell; no full-resolution frame is retained. The blend is mild (about 0.23 previous-frame contribution at 30 fps), invalid timestamp gaps disable it, and a large average feature change bypasses it to avoid scene-cut ghosting. The history texture is refreshed once per frame on the GPU.
 
 ## Current rendering pipeline
 
@@ -48,9 +48,10 @@ Not yet implemented: temporal hysteresis/EMA of glyph choices across frames. Tha
 2. The frame enters a GPU analysis pass at character-grid resolution.
 3. Six spatial brightness features are sampled for every cell. Contour mode also samples external context around the cell.
 4. Features are quantized into a base-5 six-dimensional address and looked up in the 125 × 125 glyph codebook texture.
-5. The analysis pass writes one compact glyph index per cell into a small RGBA framebuffer.
-6. A second GPU pass expands that glyph index into an anti-aliased glyph from a tiled atlas at the final output resolution.
-7. Media3 encodes and muxes the frames into MP4 while retaining the input audio track.
+5. Optional temporal stabilization reads the previous cell signature, blends it into the current six-feature vector, and bypasses history when a scene cut or large local change is detected.
+6. The analysis pass writes a glyph index plus the packed six-feature signature into a small RGBA framebuffer; the signature is copied to a compact history texture for the next frame.
+7. A second GPU pass expands that glyph index into an anti-aliased glyph from a tiled atlas at the final output resolution.
+8. Media3 encodes and muxes the frames into MP4 while retaining the input audio track.
 
 The expensive shape matching happens once per character cell, not once per final output pixel. For example, a portrait frame with 120 columns has only about a hundred character rows; the 4K expansion pass paints the chosen shapes but does not repeat the codebook lookup millions of times.
 
