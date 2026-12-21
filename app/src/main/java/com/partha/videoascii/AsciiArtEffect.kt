@@ -39,7 +39,8 @@ class AsciiArtEffect(
     private val blackPoint: Float,
     private val whitePoint: Float,
     private val expectedDisplayAspect: Float,
-    private val renderMode: Int
+    private val renderMode: Int,
+    private val temporalStabilization: Boolean
 ) : GlEffect {
 
     override fun isNoOp(inputWidth: Int, inputHeight: Int): Boolean = false
@@ -53,6 +54,7 @@ class AsciiArtEffect(
             whitePoint = whitePoint.coerceIn(0.10f, 1f),
             expectedDisplayAspect = expectedDisplayAspect,
             renderMode = renderMode.coerceIn(0, 2),
+            temporalStabilization = temporalStabilization,
             useHdr = useHdr
         )
     }
@@ -66,6 +68,7 @@ class AsciiArtEffect(
         private val whitePoint: Float,
         private val expectedDisplayAspect: Float,
         private val renderMode: Int,
+        private val temporalStabilization: Boolean,
         useHdr: Boolean
     ) : BaseGlShaderProgram(useHdr, 1) {
 
@@ -233,9 +236,14 @@ class AsciiArtEffect(
 
                 // Copy the current glyph IDs and packed six-feature signature
                 // into the persistent state texture for the next video frame.
-                copyCurrentStateToHistory()
-                hasPreviousFrame = true
-                lastPresentationTimeUs = presentationTimeUs
+                if (temporalStabilization) {
+                    copyCurrentStateToHistory()
+                    hasPreviousFrame = true
+                    lastPresentationTimeUs = presentationTimeUs
+                } else {
+                    hasPreviousFrame = false
+                    lastPresentationTimeUs = Long.MIN_VALUE
+                }
             } catch (error: GlUtil.GlException) {
                 throw VideoFrameProcessingException(error, presentationTimeUs)
             } finally {
@@ -467,7 +475,7 @@ class AsciiArtEffect(
             // Roughly 0.23 previous-frame contribution at 30 fps; the policy
             // reduces it for larger timestamp gaps and bypasses invalid seeks.
             return TemporalStabilityPolicy.previousFrameWeight(
-                hasPreviousFrame,
+                temporalStabilization && hasPreviousFrame,
                 lastPresentationTimeUs,
                 presentationTimeUs
             )
