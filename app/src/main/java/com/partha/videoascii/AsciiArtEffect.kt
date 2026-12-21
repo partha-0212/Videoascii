@@ -159,6 +159,10 @@ class AsciiArtEffect(
                     max(blackPoint + 0.08f, whitePoint)
                 )
                 analysisProgram.setFloatUniform("uMode", renderMode.toFloat())
+                analysisProgram.setFloatUniform(
+                    "uSceneCutThreshold",
+                    TemporalStabilityPolicy.SCENE_CUT_THRESHOLD
+                )
 
                 // Temporal state is updated for each submitted frame in drawFrame().
                 analysisProgram.setFloatUniform(
