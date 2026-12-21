@@ -62,18 +62,43 @@ void main() {
 
     // A 3x2 spatial signature distinguishes glyph shapes, not merely their
     // total darkness. These positions are deliberately inside each cell.
-    float f0 = normalizedLuminance(cellOrigin + cellSize * vec2(0.20, 0.30));
-    float f1 = normalizedLuminance(cellOrigin + cellSize * vec2(0.50, 0.30));
-    float f2 = normalizedLuminance(cellOrigin + cellSize * vec2(0.80, 0.30));
-    float f3 = normalizedLuminance(cellOrigin + cellSize * vec2(0.20, 0.70));
-    float f4 = normalizedLuminance(cellOrigin + cellSize * vec2(0.50, 0.70));
-    float f5 = normalizedLuminance(cellOrigin + cellSize * vec2(0.80, 0.70));
+    vec2 p0 = cellOrigin + cellSize * vec2(0.20, 0.30);
+    vec2 p1 = cellOrigin + cellSize * vec2(0.50, 0.30);
+    vec2 p2 = cellOrigin + cellSize * vec2(0.80, 0.30);
+    vec2 p3 = cellOrigin + cellSize * vec2(0.20, 0.70);
+    vec2 p4 = cellOrigin + cellSize * vec2(0.50, 0.70);
+    vec2 p5 = cellOrigin + cellSize * vec2(0.80, 0.70);
+
+    float f0 = normalizedLuminance(p0);
+    float f1 = normalizedLuminance(p1);
+    float f2 = normalizedLuminance(p2);
+    float f3 = normalizedLuminance(p3);
+    float f4 = normalizedLuminance(p4);
+    float f5 = normalizedLuminance(p5);
+
+    // Contour mode also compares each sample with context just outside the
+    // current character cell. This directional contrast helps preserve edges
+    // that would otherwise be averaged away at a cell boundary.
+    if (uMode > 0.5 && uMode < 1.5) {
+        float c0 = normalizedLuminance(p0 + cellSize * vec2(-0.48, -0.22));
+        float c1 = normalizedLuminance(p1 + cellSize * vec2(0.00, -0.52));
+        float c2 = normalizedLuminance(p2 + cellSize * vec2(0.48, -0.22));
+        float c3 = normalizedLuminance(p3 + cellSize * vec2(-0.48, 0.22));
+        float c4 = normalizedLuminance(p4 + cellSize * vec2(0.00, 0.52));
+        float c5 = normalizedLuminance(p5 + cellSize * vec2(0.48, 0.22));
+        f0 = clamp(f0 + (f0 - c0) * 0.72, 0.0, 1.0);
+        f1 = clamp(f1 + (f1 - c1) * 0.72, 0.0, 1.0);
+        f2 = clamp(f2 + (f2 - c2) * 0.72, 0.0, 1.0);
+        f3 = clamp(f3 + (f3 - c3) * 0.72, 0.0, 1.0);
+        f4 = clamp(f4 + (f4 - c4) * 0.72, 0.0, 1.0);
+        f5 = clamp(f5 + (f5 - c5) * 0.72, 0.0, 1.0);
+    }
 
     float meanLuma = (f0 + f1 + f2 + f3 + f4 + f5) * (1.0 / 6.0);
 
-    // Increase the contrast of spatial differences within a cell. The contour
-    // mode increases it further, helping strokes and facial boundaries survive.
-    float edgeGain = uMode < 0.5 ? 1.16 : 1.72;
+    // Increase spatial contrast within the cell. The contour mode combines
+    // this with the external context samples above.
+    float edgeGain = uMode < 0.5 ? 1.16 : 1.48;
     float adjusted0 = clamp(meanLuma + (f0 - meanLuma) * edgeGain, 0.0, 1.0);
     float adjusted1 = clamp(meanLuma + (f1 - meanLuma) * edgeGain, 0.0, 1.0);
     float adjusted2 = clamp(meanLuma + (f2 - meanLuma) * edgeGain, 0.0, 1.0);
