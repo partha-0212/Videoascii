@@ -8,7 +8,7 @@ A native Android app that converts ordinary videos into animated character art a
 - Convert every decoded frame into character art.
 - Export at source size, 1080p, 1440p or 4K UHD.
 - Adjust character density from 80 to 900 columns, with a source-aware recommendation. The default is 18% of display width to preserve feature structure in smaller clips.
-- Choose between **Shape-aware glyph matching**, **Contour emphasis**, and **Classic density ramp**.
+- Choose between **Shape-aware glyph matching**, **Contour emphasis**, **Classic density ramp**, and **Braille microdots** (eight independent dot samples per character).
 - Choose white glyphs on black or glyphs tinted with the source video's colours.
 - Optionally stabilize glyph choices across consecutive frames to reduce shimmer, with scene-cut bypass.
 - Preserve the source audio.
@@ -23,9 +23,10 @@ This is a native Kotlin Android app. The renderer is a two-pass OpenGL ES pipeli
 2. The first GPU pass runs at character-grid resolution. It samples six spatial regions inside each cell and compares them with a runtime-generated glyph codebook.
 3. The codebook contains 5^6 (15,625) quantized six-dimensional signatures. It measures all 95 printable ASCII characters using the selected device font. Glyphs and video cells use matching nine-point circular sampling footprints. Each lookup returns the glyph whose measured shape most closely matches the sampled image structure.
 4. In Contour emphasis mode, ten external context samples influence the six internal features, strengthening boundaries that cross character-cell edges.
+5. In Braille mode, eight independent source samples select one of 256 dot patterns. A generated 16×16 atlas paints the eight dots directly, so this mode does not depend on system Unicode font coverage.
 5. The first pass optionally blends the six-feature signature with a small amount of previous-frame history. Large feature changes bypass the blend to avoid smearing scene cuts or fast motion.
 6. The analysis pass writes one compact glyph index and a packed two-byte feature signature per cell into a small RGBA texture.
-7. The second GPU pass expands those glyph indices into anti-aliased glyphs at the final video resolution.
+7. The second GPU pass expands those glyph indices into anti-aliased glyphs or Braille dot patterns at the final video resolution.
 8. Media3 encodes and muxes the output as MP4 while preserving the input audio.
 
 The glyph atlas is rasterized once per export from Android's monospace font and measured at runtime. This means the matcher follows the glyph shapes actually used on the device. The video itself is never converted into a full-resolution Android Bitmap.
@@ -73,6 +74,7 @@ The app uses stable clip-wide black/white points, deterministic cell-anchored qu
 - app/src/main/java/com/partha/videoascii/ShapeCodebook.kt — six-dimensional codebook generator.
 - app/src/main/java/com/partha/videoascii/RendererGeometry.kt — portrait/landscape display-space grid calculation.
 - app/src/main/java/com/partha/videoascii/TemporalStabilityPolicy.kt — timestamp-aware previous-frame blend policy.
+- app/src/main/java/com/partha/videoascii/BrailleDotLayout.kt — tested Unicode Braille dot ordering and 256-pattern range.
 - app/src/main/res/raw/ — OpenGL ES shaders.
 - app/src/test/ — shape codebook and orientation geometry tests.
 - RENDERING_RESEARCH.md — research and algorithm decisions.
