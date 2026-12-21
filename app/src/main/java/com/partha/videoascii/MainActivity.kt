@@ -71,6 +71,7 @@ class MainActivity : Activity() {
     private lateinit var videoLabel: TextView
     private lateinit var videoMetaLabel: TextView
     private lateinit var resolutionSpinner: Spinner
+    private lateinit var renderModeSpinner: Spinner
     private lateinit var columnLabel: TextView
     private lateinit var columnSeek: SeekBar
     private lateinit var colorSwitch: Switch
@@ -150,6 +151,32 @@ class MainActivity : Activity() {
         addText(
             renderCard,
             "4K is the default target. The phone's hardware encoder may impose a lower limit.",
+            11,
+            MUTED,
+            false,
+            5,
+            14
+        )
+
+        addText(renderCard, "Rendering algorithm", 14, WHITE, true, 0, 6)
+        renderModeSpinner = Spinner(this)
+        val renderModes = listOf(
+            "Shape-aware glyph matching",
+            "Contour emphasis",
+            "Classic density ramp"
+        )
+        val renderModeAdapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_item,
+            renderModes
+        )
+        renderModeAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        renderModeSpinner.adapter = renderModeAdapter
+        renderModeSpinner.setSelection(0)
+        renderCard.addView(renderModeSpinner, matchWrap())
+        addText(
+            renderCard,
+            "Shape-aware compares six spatial regions in each cell with measured glyph shapes. Contour mode strengthens boundaries; Classic is the simple brightness ramp.",
             11,
             MUTED,
             false,
@@ -376,7 +403,7 @@ class MainActivity : Activity() {
 
         setExporting(true)
         progressBar.progress = 0
-        statusLabel.text = "Analysing video contrast for " + columns + " character columns…"
+        statusLabel.text = "Building glyph codebook and analysing contrast for " + columns + " columns…"
         val toneRange = estimateToneRange(source)
 
         try {
@@ -386,7 +413,7 @@ class MainActivity : Activity() {
                     outputHeight,
                     Presentation.LAYOUT_SCALE_TO_FIT
                 ),
-                AsciiArtEffect(columns, colorSwitch.isChecked, toneRange.first, toneRange.second)
+                AsciiArtEffect(\n                    columns,\n                    colorSwitch.isChecked,\n                    toneRange.first,\n                    toneRange.second,\n                    inputWidth.toFloat() / inputHeight.toFloat(),\n                    renderModeSpinner.selectedItemPosition\n                )
             )
             val editedItem = EditedMediaItem.Builder(MediaItem.fromUri(source))
                 .setEffects(Effects(emptyList(), videoEffects))
